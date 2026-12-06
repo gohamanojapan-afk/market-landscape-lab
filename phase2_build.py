@@ -7,7 +7,7 @@ R=Path(__file__).resolve().parent
 out=R/'phase2';out.mkdir(exist_ok=True)
 raw=R/'raw';raw.mkdir(exist_ok=True)
 inventory=json.loads((R/'archive_inventory.json').read_text())
-df=yf.Ticker('^N225').history(start='2023-11-30',end='2026-12-07',auto_adjust=False)
+df=yf.Ticker('^N225').history(start='2023-11-30',end=(dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date()+dt.timedelta(days=1)).isoformat(),auto_adjust=False)
 prices={t.strftime('%Y%m%d'):[float(row[k]) for k in ('Open','High','Low','Close')] for t,row in df.iterrows()}
 dates=sorted(prices)
 xs=np.arange(20000,100001,100,dtype=float)
@@ -20,7 +20,7 @@ for a,b in zip(dates,dates[1:]):
  if b<'20231201':continue
  p=prices[b]
  if not all(math.isfinite(v) and v>0 for v in p) or not p[2]<=min(p[0],p[3])<=max(p[0],p[3])<=p[1]:raise ValueError(b)
- if a not in inventory:
+ if a not in inventory and not ((out/b[:6]/(b+'.json')).exists() and (out/b[:6]/(b+'.bin')).exists()):
   manifest['missing'].append(b);continue
  folder=out/b[:6];folder.mkdir(exist_ok=True)
  meta=folder/(b+'.json');binary=folder/(b+'.bin')
