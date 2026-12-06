@@ -8,6 +8,7 @@ on:
       - 'phase2_build.py'
       - 'phase2/index.html'
       - 'audit_archive.py'
+      - 'density_research.py'
       - '.github/workflows/phase2.yml'
 concurrency:
   group: phase2-archive
@@ -37,6 +38,7 @@ jobs:
           restore-keys: terrain-v1-
       - run: git checkout HEAD -- phase2/index.html
       - run: python phase2_build.py
+      - run: python density_research.py
       - run: |
           python -m http.server 8765 &
           python - <<'PY'
@@ -46,6 +48,10 @@ jobs:
             page=b.new_page()
             page.goto('http://localhost:8765/phase2/')
             page.wait_for_selector('#plot circle',timeout=60000)
+            page.wait_for_selector('#densityplot path',timeout=60000)
+            assert page.locator('#densityplot path').count()==4
+            page.locator('#dplay').click()
+            page.wait_for_function("document.getElementById('dh').value === '5'",timeout=10000)
             import time
             t=time.perf_counter()
             for i in range(10): page.evaluate('step(1)')
