@@ -1,6 +1,8 @@
 name: Phase two historical build
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '30 3 * * 1-5'
   push:
     paths:
       - 'phase2_build.py'
@@ -8,7 +10,7 @@ on:
       - 'audit_archive.py'
       - '.github/workflows/phase2.yml'
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -19,6 +21,12 @@ jobs:
       - run: pip install playwright numpy yfinance
       - run: python -m playwright install --with-deps chromium
       - run: python audit_archive.py
+      - run: |
+          git fetch origin terrain-archive || true
+          if git rev-parse --verify origin/terrain-archive >/dev/null 2>&1; then
+            git archive origin/terrain-archive phase2 | tar -x
+            git checkout HEAD -- phase2/index.html
+          fi
       - uses: actions/cache@v4
         with:
           path: phase2
@@ -34,6 +42,10 @@ jobs:
             page=b.new_page()
             page.goto('http://localhost:8765/phase2/')
             page.wait_for_selector('#plot circle',timeout=60000)
+            import time
+            t=time.perf_counter()
+            for i in range(10): page.evaluate('step(1)')
+            print('Historical viewer seconds per step:',(time.perf_counter()-t)/10)
             page.locator('#next').click()
             page.wait_for_timeout(1000)
             assert page.locator('#plot circle').count()==2
@@ -41,6 +53,18 @@ jobs:
             page.wait_for_timeout(1000)
             assert page.locator('#plot circle').count()==2
           PY
+      - run: |
+          git config user.name 'terrain archive bot'
+          git config user.email 'actions@users.noreply.github.com'
+          git add -f phase2
+          tree=$(git write-tree)
+          parent=$(git rev-parse --verify origin/terrain-archive || true)
+          if [ -n "$parent" ]; then
+            commit=$(echo 'Update terrain archive' | git commit-tree "$tree" -p "$parent")
+          else
+            commit=$(echo 'Initialize terrain archive' | git commit-tree "$tree")
+          fi
+          git push origin "$commit:refs/heads/terrain-archive"
       - uses: actions/upload-artifact@v4
         with:
           name: historical-terrain
