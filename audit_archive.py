@@ -1,4 +1,5 @@
 import json,re
+from urllib.parse import urljoin
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 from collect import INDEX
@@ -17,8 +18,7 @@ with sync_playwright() as p:
  for o in options:
     if not o['value']:continue
     try:
-        page.locator('select').first.select_option(value=o['value'],timeout=5000)
-        page.wait_for_timeout(1500)
+        page.goto(urljoin(INDEX,o['value']),wait_until='networkidle',timeout=30000)
         scan()
     except Exception as e:print(o,str(e))
  b.close()
