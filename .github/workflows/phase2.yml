@@ -4,6 +4,8 @@ on:
   push:
     paths:
       - 'phase2_build.py'
+      - 'phase2/index.html'
+      - 'audit_archive.py'
       - '.github/workflows/phase2.yml'
 permissions:
   contents: read
@@ -23,6 +25,22 @@ jobs:
           key: terrain-v1-${{ github.run_id }}
           restore-keys: terrain-v1-
       - run: python phase2_build.py
+      - run: |
+          python -m http.server 8765 &
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+            b=p.chromium.launch()
+            page=b.new_page()
+            page.goto('http://localhost:8765/phase2/')
+            page.wait_for_selector('#plot circle',timeout=60000)
+            page.locator('#next').click()
+            page.wait_for_timeout(1000)
+            assert page.locator('#plot circle').count()==2
+            page.locator('#period').select_option('30')
+            page.wait_for_timeout(1000)
+            assert page.locator('#plot circle').count()==2
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: historical-terrain
