@@ -3,22 +3,30 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'collect.py'
-      - 'build.py'
+      - '*.py'
+      - 'template.html'
       - '.github/workflows/backfill.yml'
 permissions:
   contents: read
 jobs:
   backfill:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils
-      - run: python collect.py --month 202611 --download
+      - run: pip install playwright yfinance
+      - run: python -m playwright install --with-deps chromium
+      - run: python discover.py 202611
+      - run: python collect.py --month 202611
+      - run: python fetch_prices.py
+      - run: python validate.py
       - run: python build.py
       - uses: actions/upload-artifact@v4
         with:
           name: private-research
           path: |
             oi.json
+            prices.csv
             index.html
+          if-no-files-found: error
