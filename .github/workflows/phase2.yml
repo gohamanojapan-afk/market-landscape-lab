@@ -35,6 +35,7 @@ jobs:
           path: phase2
           key: terrain-v1-${{ github.run_id }}
           restore-keys: terrain-v1-
+      - run: git checkout HEAD -- phase2/index.html
       - run: python phase2_build.py
       - run: |
           python -m http.server 8765 &
