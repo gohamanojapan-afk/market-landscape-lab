@@ -14,6 +14,7 @@ on:
       - 'volatility_research.py'
       - 'slope_research.py'
       - 'probability_research.py'
+      - 'hyperparameter_research.py'
       - '.github/workflows/phase2.yml'
 concurrency:
   group: phase2-archive
@@ -49,6 +50,7 @@ jobs:
       - run: python volatility_research.py
       - run: python slope_research.py
       - run: python probability_research.py
+      - run: python hyperparameter_research.py
       - run: |
           python -m http.server 8765 &
           python - <<'PY'
