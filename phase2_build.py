@@ -11,7 +11,7 @@ df=yf.Ticker('^N225').history(start='2023-11-30',end='2026-12-07',auto_adjust=Fa
 prices={t.strftime('%Y%m%d'):[float(row[k]) for k in ('Open','High','Low','Close')] for t,row in df.iterrows()}
 dates=sorted(prices)
 xs=np.arange(20000,100001,100,dtype=float)
-manifest={'axis':[20000,100000,100],'months':{},'missing':[]}
+manifest={'scale':{},'axis':[20000,100000,100],'months':{},'missing':[]}
 cache={}
 def expiry(m):
  d=dt.date(int(m[:4]),int(m[4:]),1)
@@ -27,7 +27,10 @@ for a,b in zip(dates,dates[1:]):
  if not(meta.exists() and binary.exists()):
   z=raw/f'Daily_Report_OSE_{a}.zip'
   if not z.exists():z.write_bytes(fetch(inventory[a]))
-  rows=parse(z);groups={}
+  try:rows=parse(z)
+  except (KeyError,ValueError,zipfile.BadZipFile) as e:
+   print('Rejected',a,str(e),flush=True);manifest['missing'].append(b);continue
+  groups={}
   for m,k,t,v in rows:
    if b>=expiry(m):continue
    for s in (500,1000,2000):
@@ -40,6 +43,18 @@ for a,b in zip(dates,dates[1:]):
   for i,k in enumerate(keys):np.testing.assert_allclose(arr[i],groups[k],rtol=1e-6,atol=1e-7)
   binary.write_bytes(arr.tobytes())
   meta.write_text(json.dumps({'date':b,'oi':a,'prices':p,'keys':keys,'sha256':hashlib.sha256(binary.read_bytes()).hexdigest()}))
+ record=json.loads(meta.read_text())
+ arr=np.fromfile(binary,dtype='<f4').reshape(len(record['keys']),len(xs))
+ for s in (500,1000,2000):
+  for m in ['all']+sorted({k.split(':')[1] for k in record['keys']}):
+   for c in (-1,0,1):
+    for p in (-1,0,1):
+     v=np.zeros(len(xs))
+     for key,row in zip(record['keys'],arr):
+      ss,mm,t=key.split(':')
+      if ss==str(s) and (m=='all' or m==mm):v+=(c if t=='C' else p)*row
+     key=f'{s}:{m}:{c}:{p}'
+     manifest['scale'][key]=max(manifest['scale'].get(key,1),float(np.max(np.abs(v))))
  manifest['months'].setdefault(b[:6],[]).append(b)
  print(b,'ready',flush=True)
 (out/'manifest.json').write_text(json.dumps(manifest))
