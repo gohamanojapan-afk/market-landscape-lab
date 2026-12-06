@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils
-      - run: pip install playwright numpy yfinance
+      - run: pip install playwright numpy yfinance scipy
       - run: python -m playwright install --with-deps chromium
       - run: python audit_archive.py
       - run: |
@@ -73,6 +73,38 @@ jobs:
               return {total:history.length,valid,events,exits};
             }""")
             print('STATE VALIDATION:',stats)
+            import json, numpy as np
+            from scipy.stats import mannwhitneyu
+            rows=page.evaluate('history')
+            names=page.evaluate('featureNames')
+            results=[]
+            for horizon in (1,5):
+              for key,name in names.items():
+                pairs=[(a['f'][key],a['y'+str(horizon)]) for a in rows if a.get('f') and a['f'].get(key) is not None and a.get('y'+str(horizon)) is not None]
+                x=[v for v,y in pairs if y==1]; z=[v for v,y in pairs if y==0]
+                if not x or not z: continue
+                u,p=mannwhitneyu(x,z,alternative='two-sided')
+                results.append(dict(feature=key,name=name,horizon=horizon,n=len(pairs),exits=len(x),median_exit=float(np.median(x)),median_stay=float(np.median(z)),auc=float(u/(len(x)*len(z))),p=float(p)))
+            # Holm adjustment across all exploratory comparisons; serial dependence remains.
+            ordered=sorted(results,key=lambda a:a['p'])
+            prev=0
+            for i,a in enumerate(ordered):
+              prev=max(prev,min(1,a['p']*(len(ordered)-i)))
+              a['p_holm']=prev
+            assert len(rows)>=203 and len(results)>0
+            for a in rows:
+              if not a.get('f'): continue
+              q=a['f']
+              assert abs(q['height']+q['remainL']-q['barrierL'])<1e-6
+              assert abs(q['height']+q['remainR']-q['barrierR'])<1e-6
+              assert abs(q['relDistL']+q['relDistR']-1)<1e-9
+            report=dict(method='Mann-Whitney U, exploratory; serial dependence and overlapping 5-day windows invalidate nominal independent-sample inference; Holm is descriptive only',features=results,rows=rows)
+            with open('phase2/feature-stats.json','w') as out: json.dump(report,out,ensure_ascii=False,allow_nan=False)
+            print('FEATURE VALIDATION:',len(rows),len(results))
+            print('FEATURE STATS:',json.dumps(results,ensure_ascii=False))
+            assert page.locator('#feature option').count()==len(names)
+            page.locator('#feature').select_option('barrierL')
+            page.wait_for_function("document.querySelector('#featureplot path') !== null")
             page.evaluate("document.getElementById('day').value=0")
             page.evaluate('safe()')
             page.locator('#speed').select_option('100')
