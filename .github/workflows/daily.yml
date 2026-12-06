@@ -1,0 +1,38 @@
+name: Daily OI archive
+on:
+  schedule:
+    - cron: '30 2 * * 1-5'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: daily-oi-archive
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - run: pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: |
+          export TZ=Asia/Tokyo
+          mkdir -p archive
+          for month in $(date -d "$(date +%Y-%m-01) -1 day" +%Y%m) $(date +%Y%m); do
+            if python discover.py "$month"; then
+              python collect.py --month "$month"
+              python -c 'import json,sys,pathlib; p=pathlib.Path("archive")/(sys.argv[1]+".json"); d=json.loads(p.read_text()) if p.exists() else {}; d.update(json.loads(pathlib.Path("oi.json").read_text())); p.write_text(json.dumps(d,sort_keys=True,separators=(",",":")))' "$month"
+            else
+              echo "::warning::No reports retrieved for $month"
+            fi
+          done
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add archive
+          if ! git diff --cached --quiet; then
+            git commit -m "Archive published OI reports"
+            git pull --rebase
+            git push
+          fi

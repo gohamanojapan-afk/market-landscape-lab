@@ -1,0 +1,73 @@
+name: Phase two historical build
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '30 3 * * 1-5'
+  push:
+    paths:
+      - 'phase2_build.py'
+      - 'phase2/index.html'
+      - 'audit_archive.py'
+      - '.github/workflows/phase2.yml'
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - run: pip install playwright numpy yfinance
+      - run: python -m playwright install --with-deps chromium
+      - run: python audit_archive.py
+      - run: |
+          git fetch origin terrain-archive || true
+          if git rev-parse --verify origin/terrain-archive >/dev/null 2>&1; then
+            git archive origin/terrain-archive phase2 | tar -x
+            git checkout HEAD -- phase2/index.html
+          fi
+      - uses: actions/cache@v4
+        with:
+          path: phase2
+          key: terrain-v1-${{ github.run_id }}
+          restore-keys: terrain-v1-
+      - run: python phase2_build.py
+      - run: |
+          python -m http.server 8765 &
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+            b=p.chromium.launch()
+            page=b.new_page()
+            page.goto('http://localhost:8765/phase2/')
+            page.wait_for_selector('#plot circle',timeout=60000)
+            import time
+            t=time.perf_counter()
+            for i in range(10): page.evaluate('step(1)')
+            print('Historical viewer seconds per step:',(time.perf_counter()-t)/10)
+            page.locator('#next').click()
+            page.wait_for_timeout(1000)
+            assert page.locator('#plot circle').count()==2
+            page.locator('#period').select_option('30')
+            page.wait_for_timeout(1000)
+            assert page.locator('#plot circle').count()==2
+          PY
+      - run: |
+          git config user.name 'terrain archive bot'
+          git config user.email 'actions@users.noreply.github.com'
+          git add -f phase2
+          tree=$(git write-tree)
+          parent=$(git rev-parse --verify origin/terrain-archive || true)
+          if [ -n "$parent" ]; then
+            commit=$(echo 'Update terrain archive' | git commit-tree "$tree" -p "$parent")
+          else
+            commit=$(echo 'Initialize terrain archive' | git commit-tree "$tree")
+          fi
+          git push origin "$commit:refs/heads/terrain-archive"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: historical-terrain
+          path: |
+            phase2/
+            archive_inventory.json

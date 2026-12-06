@@ -1,0 +1,21 @@
+name: WARP report probe
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'warp_probe.py'
+      - '.github/workflows/warp-probe.yml'
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - run: pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python warp_probe.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: warp-probe
+          path: warp_probe.json
