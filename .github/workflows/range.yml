@@ -4,6 +4,8 @@ on:
   push:
     paths:
       - 'range_build.py'
+      - 'precompute.py'
+      - 'viewer.html'
       - 'discover.py'
       - 'template.html'
       - '.github/workflows/range.yml'
@@ -16,13 +18,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils
-      - run: pip install playwright yfinance
+      - run: pip install playwright yfinance numpy
       - run: python -m playwright install --with-deps chromium
       - run: |
           for month in 202608 202609 202610 202611 202612; do
             python discover.py "$month"
           done
       - run: python range_build.py
+      - run: mv index.html legacy.html && python precompute.py
       - run: |
           python - <<'PY'
           from playwright.sync_api import sync_playwright
@@ -32,11 +35,18 @@ jobs:
             page=b.new_page()
             errors=[]
             page.on('pageerror',lambda e:errors.append(str(e)))
+            import time
+            page.goto(Path('legacy.html').resolve().as_uri())
+            t=time.perf_counter()
+            page.evaluate('step(1)')
+            print('Legacy frame seconds:',time.perf_counter()-t)
             page.goto(Path('index.html').resolve().as_uri())
+            t=time.perf_counter()
             s=page.locator('#day')
             for i in range(int(s.get_attribute('max'))+1):
               s.evaluate("(e,i)=>{e.value=i;e.dispatchEvent(new Event('input'))}",i)
               assert page.locator('#plot circle').count()==2
+            print('Viewer seconds per frame:',(time.perf_counter()-t)/(int(s.get_attribute('max'))+1))
             assert not errors,errors
           PY
       - uses: actions/upload-artifact@v4
@@ -44,6 +54,7 @@ jobs:
           name: phase-one-replay
           path: |
             index.html
+            terrain.json
             oi.json
             prices.csv
           if-no-files-found: error
