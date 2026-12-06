@@ -45,7 +45,7 @@ def roc(pairs):
         tp=int(sum((s<=t)&(y==1))); fp=int(sum((s<=t)&(y==0)))
         pts.append(dict(t=float(t),tpr=tp/Pn,fpr=fp/N))
     best=max(pts[1:],key=lambda a:a['tpr']-a['fpr'])
-    auc=float(np.trapz([a['tpr'] for a in pts],[a['fpr'] for a in pts]))
+    auc=float(np.trapezoid([a['tpr'] for a in pts],[a['fpr'] for a in pts]))
     return dict(auc=auc,cutoff=best['t'],roc=pts,**metrics(y,s<=best['t']))
 def metrics(y,p):
     tp=int(sum(p&(y==1)));fp=int(sum(p&(y==0)));tn=int(sum(~p&(y==0)));fn=int(sum(~p&(y==1)))
