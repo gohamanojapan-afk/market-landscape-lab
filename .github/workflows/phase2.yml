@@ -60,6 +60,10 @@ jobs:
             assert page.locator('#densityplot path').count()==4
             page.wait_for_selector('#conditionalplot path',timeout=60000)
             assert page.locator('#conditionalplot path').count()==2
+            page.wait_for_selector('#sroc path',timeout=60000)
+            page.wait_for_function("document.querySelectorAll('#sroc path').length >= 5")
+            page.locator('#sh').select_option('1')
+            assert 'slope' in page.locator('#sscores').inner_text()
             page.wait_for_selector('#indicatorplot path',timeout=60000)
             page.locator('#ik').select_option('GRI')
             page.locator('#ih').select_option('5')
