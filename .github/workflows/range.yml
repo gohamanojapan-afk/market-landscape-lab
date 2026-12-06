@@ -1,0 +1,49 @@
+name: Phase one range replay
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'range_build.py'
+      - 'discover.py'
+      - 'template.html'
+      - '.github/workflows/range.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - run: pip install playwright yfinance
+      - run: python -m playwright install --with-deps chromium
+      - run: |
+          for month in 202608 202609 202610 202611 202612; do
+            python discover.py "$month"
+          done
+      - run: python range_build.py
+      - run: |
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          from pathlib import Path
+          with sync_playwright() as p:
+            b=p.chromium.launch()
+            page=b.new_page()
+            errors=[]
+            page.on('pageerror',lambda e:errors.append(str(e)))
+            page.goto(Path('index.html').resolve().as_uri())
+            s=page.locator('#day')
+            for i in range(int(s.get_attribute('max'))+1):
+              s.evaluate("(e,i)=>{e.value=i;e.dispatchEvent(new Event('input'))}",i)
+              assert page.locator('#plot circle').count()==2
+            assert not errors,errors
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phase-one-replay
+          path: |
+            index.html
+            oi.json
+            prices.csv
+          if-no-files-found: error
