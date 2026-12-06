@@ -13,6 +13,7 @@ on:
       - 'indicator_research.py'
       - 'volatility_research.py'
       - 'slope_research.py'
+      - 'probability_research.py'
       - '.github/workflows/phase2.yml'
 concurrency:
   group: phase2-archive
@@ -47,6 +48,7 @@ jobs:
       - run: python indicator_research.py
       - run: python volatility_research.py
       - run: python slope_research.py
+      - run: python probability_research.py
       - run: |
           python -m http.server 8765 &
           python - <<'PY'
@@ -60,6 +62,8 @@ jobs:
             assert page.locator('#densityplot path').count()==4
             page.wait_for_selector('#conditionalplot path',timeout=60000)
             assert page.locator('#conditionalplot path').count()==2
+            page.wait_for_selector('#pcurve path',timeout=60000)
+            assert 'ATR離脱確率' in page.locator('#pforecast').inner_text()
             page.wait_for_selector('#sroc path',timeout=60000)
             page.wait_for_function("document.querySelectorAll('#sroc path').length >= 5")
             page.locator('#sh').select_option('1')
