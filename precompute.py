@@ -35,7 +35,7 @@ def build():
     assert dates[1:]==[r['date'] for r in rows]
     data=generate(D,dates)
     (R/'terrain.json').write_text(json.dumps(data,separators=(',',':')))
-    t=(R/'template.html').read_text()
+    t=(R/'viewer.html').read_text()
     for a,b in {'__DATA__':json.dumps(data,separators=(',',':')),'__DATES__':json.dumps(dates),'__PRICES__':json.dumps([[float(r[k]) for k in ('open','high','low','close')] for r in rows]),'__MAX__':str(len(rows)-1)}.items():t=t.replace(a,b)
     (R/'index.html').write_text(t)
     print('Verified all terrain components against scalar reference:',len(rows),'sessions')
