@@ -15,13 +15,18 @@ with sync_playwright() as p:
    m=re.search(r'Daily_Report_OSE_('+month+r'\d{2})\.zip',href,re.I)
    if m:found[m[1]]=href
  scan()
- for selector in page.locator('select').all():
-  for option in selector.locator('option').all():
-   label=option.inner_text()
-   if re.search(month[:4]+r'\s*[年/.-]\s*0?'+str(int(month[4:]))+r'\b|'+month,label,re.I):
-    selector.select_option(value=option.get_attribute('value'))
-    page.wait_for_timeout(2000)
+ for i in range(page.locator('select').count()):
+  selector=page.locator('select').nth(i)
+  options=selector.locator('option').evaluate_all("(els)=>els.map(e=>({value:e.value,label:e.textContent}))")
+  print("Archive options:",options)
+  for option in options:
+   if not option['value']:continue
+   try:
+    page.locator('select').nth(i).select_option(value=option['value'],timeout=5000)
+    page.wait_for_timeout(1500)
     scan()
+   except Exception as e:print("Archive selection:",str(e))
+   if month+'30' in found and month=='202610':break
  browser.close()
 print(json.dumps(found,indent=2))
 if not found:raise SystemExit('Archive discovery found no ZIP links')
