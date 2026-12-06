@@ -1,0 +1,21 @@
+name: Three year archive audit
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'audit_archive.py'
+      - '.github/workflows/archive-audit.yml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python audit_archive.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archive-inventory
+          path: archive_inventory.json
