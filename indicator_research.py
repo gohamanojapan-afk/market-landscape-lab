@@ -99,3 +99,32 @@ report=dict(sessions=len(rows),names=names,method='Fixed ridge 20; training-only
 (P/'indicator-stats.json').write_text(json.dumps(report,allow_nan=False))
 print('INDICATOR VALIDATION',len(rows),len(results),len(daily))
 print('INDICATOR STATS',json.dumps(summary))
+
+# Prospective alarm comparison: fixed thresholds, no retrospective tuning.
+# Event: next-day absolute return >= 2 times origin HV, defined at prior close.
+# Match alarms in the preceding five observed contiguous sessions; report false alarms too.
+lead=[]
+pred={d['date']:d for d in daily if d['horizon']==1}
+events=[i for i in range(61,len(rows)) if contiguous(i-1,i) and rows[i-1]['hv'] and abs(rows[i]['ret'])>=2*rows[i-1]['hv']]
+for name in ('VPI','TII','ATR','HV'):
+    alarms=set()
+    for i in range(60,len(rows)-1):
+        a=rows[i]; old=rows[i-5]
+        if a['date'] not in pred or not contiguous(i-5,i): continue
+        if name=='VPI': flag=pred[a['date']]['indicators'][0]>=60
+        elif name=='TII': flag=pred[a['date']]['indicators'][3]>=50
+        else:
+            key=name.lower()
+            flag=bool(old[key] and a[key] and a[key]>=1.2*old[key])
+        if flag: alarms.add(i)
+    matched=[]
+    for e in events:
+        candidates=[e-i for i in alarms if 1<=e-i<=5 and contiguous(i,e)]
+        if candidates: matched.append(max(candidates))
+    evaluable=[i for i in alarms if i+5<len(rows) and contiguous(i,i+5)]
+    hits=sum(any(i<e<=i+5 for e in events) for i in evaluable)
+    lead.append(dict(indicator=name,events=len(events),detected=len(matched),mean_lead=float(np.mean(matched)) if matched else None,alarms=len(evaluable),false_alarms=len(evaluable)-hits))
+report['lead_time']=lead
+report['lead_method']='Fixed exploratory thresholds VPI>=60, TII>=50, ATR/HV +20% over five sessions; shock abs return >=2 prior HV; earliest alarm in preceding five sessions; unequal alarm rates; overlapping events descriptive, not proof of lead superiority.'
+(P/'indicator-stats.json').write_text(json.dumps(report,allow_nan=False))
+print('INDICATOR LEAD',json.dumps(lead))
