@@ -22,7 +22,7 @@ with sync_playwright() as p:
         scan()
     except Exception as e:print(o,str(e))
  b.close()
-found={d:u for d,u in sorted(found.items()) if '20231130'<=d<='20261204'}
+found={d:u for d,u in sorted(found.items()) if '20231130'<=d<=__import__('datetime').date.today().strftime('%Y%m%d')}
 Path('archive_inventory.json').write_text(json.dumps(found,indent=2))
 from collections import Counter
 print('Monthly counts:',dict(Counter(d[:6] for d in found)))
