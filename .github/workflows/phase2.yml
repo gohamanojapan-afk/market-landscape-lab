@@ -10,6 +10,7 @@ on:
       - 'audit_archive.py'
       - 'density_research.py'
       - 'conditional_research.py'
+      - 'indicator_research.py'
       - '.github/workflows/phase2.yml'
 concurrency:
   group: phase2-archive
@@ -41,6 +42,7 @@ jobs:
       - run: python phase2_build.py
       - run: python density_research.py
       - run: python conditional_research.py
+      - run: python indicator_research.py
       - run: |
           python -m http.server 8765 &
           python - <<'PY'
@@ -54,6 +56,10 @@ jobs:
             assert page.locator('#densityplot path').count()==4
             page.wait_for_selector('#conditionalplot path',timeout=60000)
             assert page.locator('#conditionalplot path').count()==2
+            page.wait_for_selector('#indicatorplot path',timeout=60000)
+            page.locator('#ik').select_option('GRI')
+            page.locator('#ih').select_option('5')
+            assert 'prediction' in page.locator('#indicatorscores').inner_text()
             page.locator('#ch').select_option('5')
             assert 'conditional' in page.locator('#conditionalscores').inner_text()
             page.locator('#dplay').click()
