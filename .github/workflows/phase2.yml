@@ -9,6 +9,9 @@ on:
       - 'phase2/index.html'
       - 'audit_archive.py'
       - '.github/workflows/phase2.yml'
+concurrency:
+  group: phase2-archive
+  cancel-in-progress: false
 permissions:
   contents: write
 jobs:
@@ -32,6 +35,7 @@ jobs:
           path: phase2
           key: terrain-v1-${{ github.run_id }}
           restore-keys: terrain-v1-
+      - run: git checkout HEAD -- phase2/index.html
       - run: python phase2_build.py
       - run: |
           python -m http.server 8765 &
@@ -46,6 +50,35 @@ jobs:
             t=time.perf_counter()
             for i in range(10): page.evaluate('step(1)')
             print('Historical viewer seconds per step:',(time.perf_counter()-t)/10)
+            page.wait_for_function('history.length === all.length && all.length >= 203', timeout=240000)
+            stats=page.evaluate("""() => {
+              let valid=0, events=0, exits=0;
+              for (let i=0;i<history.length;i++) {
+                let a=history[i];
+                if (!a.b) continue;
+                valid++;
+                let [l,r,b]=a.b,[pl,pr,p5]=a.p;
+                if (!(l<a.c && a.c<r && l<b && b<r)) throw Error('basin '+a.d);
+                if (![pl,pr,p5].every(x=>Number.isFinite(x)&&x>=0&&x<=1) || p5+1e-9<pl+pr) throw Error('probability '+a.d);
+                if (a.event) {
+                  events++;
+                  let n=history[i+1];
+                  if (!n || !contiguous(a.d,n.d)) throw Error('gap '+a.d);
+                  let expected=n.c<l?'左':n.c>r?'右':'滞在';
+                  if(a.event!==expected) throw Error('event '+a.d);
+                  if(a.event!=='滞在') exits++;
+                }
+              }
+              if(!valid||!events) throw Error('No eligible observations');
+              return {total:history.length,valid,events,exits};
+            }""")
+            print('STATE VALIDATION:',stats)
+            page.evaluate("document.getElementById('day').value=0")
+            page.evaluate('safe()')
+            page.locator('#speed').select_option('100')
+            page.locator('#play').click()
+            page.wait_for_function("Number(document.getElementById('day').value)>=3",timeout=30000)
+            page.locator('#play').click()
             page.locator('#next').click()
             page.wait_for_timeout(1000)
             assert page.locator('#plot circle').count()==2
