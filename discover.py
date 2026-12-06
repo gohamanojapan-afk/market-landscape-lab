@@ -18,7 +18,7 @@ with sync_playwright() as p:
  for selector in page.locator('select').all():
   for option in selector.locator('option').all():
    label=option.inner_text()
-   if re.search(r'2026\s*[年/.-]\s*11|202611|November 2026',label,re.I):
+   if re.search(month[:4]+r'\s*[年/.-]\s*0?'+str(int(month[4:]))+r'\b|'+month,label,re.I):
     selector.select_option(value=option.get_attribute('value'))
     page.wait_for_timeout(2000)
     scan()
