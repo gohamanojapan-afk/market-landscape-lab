@@ -9,6 +9,7 @@ on:
       - 'phase2/index.html'
       - 'audit_archive.py'
       - 'density_research.py'
+      - 'conditional_research.py'
       - '.github/workflows/phase2.yml'
 concurrency:
   group: phase2-archive
@@ -39,6 +40,7 @@ jobs:
       - run: git checkout HEAD -- phase2/index.html
       - run: python phase2_build.py
       - run: python density_research.py
+      - run: python conditional_research.py
       - run: |
           python -m http.server 8765 &
           python - <<'PY'
@@ -50,6 +52,10 @@ jobs:
             page.wait_for_selector('#plot circle',timeout=60000)
             page.wait_for_selector('#densityplot path',timeout=60000)
             assert page.locator('#densityplot path').count()==4
+            page.wait_for_selector('#conditionalplot path',timeout=60000)
+            assert page.locator('#conditionalplot path').count()==2
+            page.locator('#ch').select_option('5')
+            assert 'conditional' in page.locator('#conditionalscores').inner_text()
             page.locator('#dplay').click()
             page.wait_for_function("document.getElementById('dh').value === '5'",timeout=10000)
             import time
