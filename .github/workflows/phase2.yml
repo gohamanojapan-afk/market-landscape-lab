@@ -12,6 +12,7 @@ on:
       - 'conditional_research.py'
       - 'indicator_research.py'
       - 'volatility_research.py'
+      - 'slope_research.py'
       - '.github/workflows/phase2.yml'
 concurrency:
   group: phase2-archive
@@ -45,6 +46,7 @@ jobs:
       - run: python conditional_research.py
       - run: python indicator_research.py
       - run: python volatility_research.py
+      - run: python slope_research.py
       - run: |
           python -m http.server 8765 &
           python - <<'PY'
