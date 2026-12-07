@@ -105,14 +105,14 @@ jobs:
                 assert '時系列検証' not in page.locator('#forecastStatus').inner_text()
                 assert page.evaluate('state.live.status')=='ok'
             page.locator('#todayDay').click()
-            page.wait_for_function("!selectedDay && !!state?.chart.d")
+            page.wait_for_function("!selectedDay && state?.chart.d===historyDates.at(-1) && document.getElementById('status').textContent.startsWith('表示日 ')")
             layout()
             # Real archived forecast provides the model; quote test uses explicit synthetic prices.
             candidates=[json.loads(f.read_text()) for f in [p/'live-forecast.json',*sorted((p/'forecast-history').glob('*.json'),reverse=True)]]
             real=next(a for a in candidates if a.get('status')=='ok' and len(a.get('terrain',[]))==801)
             from datetime import datetime, timezone, timedelta
             now=datetime(2026,12,7,3,0,tzinfo=timezone.utc)
-            page.clock.set_fixed_time(now)
+            page.clock.install(time=now)
             check=page.evaluate("""a=>{
               const m=referenceModel(a),bands=riskBands(m),mid=(m.l+m.r)/2;
               return {p:positionRisk(m,a.open).prob,expected:a.probability,levels:bands.map(b=>b.level),
@@ -140,23 +140,32 @@ jobs:
               route.fulfill(json=quotes[min(idx[0],1)],headers={'access-control-allow-origin':'*'})
               idx[0]+=1
             page.route('https://fixture.invalid/quote.json',route_quote)
-            page.locator('#auto').click()
-            page.evaluate("async()=>{feedURL='https://fixture.invalid/quote.json';await pollQuote()}")
-            assert page.evaluate("quote?.date===today()")
+            # Emulate a trading session before the close archive is finalized.
+            intraday_manifest={**manifest,'completed_through':'20261204'}
+            live_fixture={**real,'date':'20261207'}
+            page.route('**/phase2/manifest.json',lambda r:r.fulfill(json=intraday_manifest))
+            page.route('**/phase2/live-forecast.json',lambda r:r.fulfill(json=live_fixture))
+            page.evaluate("localStorage.setItem('mllQuoteURL','https://fixture.invalid/quote.json')")
+            page.reload()
+            page.wait_for_function("!!state && !document.getElementById('reload').disabled && quote?.date===today()")
+            assert idx[0]==1, ('startup requests',idx[0])
             assert page.locator('#priceType').inner_text()=='遅延価格'
-            page.evaluate('async()=>await pollQuote()')
-            assert page.locator('.priceTrail').count()==0
-            assert page.locator('#priceBall animate').count()==0
-            assert page.evaluate('quote.price')==quotes[1]['price']
+            assert page.evaluate('quote.price')==quotes[0]['price']
             assert 'TEST FIXTURE' in page.locator('#quoteStatus').inner_text()
-            assert page.locator('#exit').inner_text()==initial
-            before=idx[0]
-            page.clock.install(time=now)
+            x0=page.locator('#priceBall').get_attribute('cx')
+            initial=page.locator('#exit').inner_text()
             page.clock.fast_forward(360000)
-            assert idx[0]==before, 'unexpected background price fetch'
+            assert idx[0]==1, 'unexpected background price fetch'
+            assert page.locator('#priceBall').get_attribute('cx')==x0
             page.locator('#reload').click()
             page.wait_for_function("!document.getElementById('reload').disabled")
-            assert idx[0]==before+1, 'manual refresh must fetch exactly once'
+            assert idx[0]==2, ('manual requests',idx[0])
+            assert page.evaluate('quote.price')==quotes[1]['price']
+            assert page.locator('#priceType').inner_text()=='遅延価格'
+            assert page.locator('#priceBall').get_attribute('cx')!=x0
+            assert page.locator('.priceTrail').count()==0
+            assert page.locator('#priceBall animate').count()==0
+            assert page.locator('#exit').inner_text()==initial
             layout()
             assert page.evaluate("""()=>{try{validateQuote({symbol:'N225',price:1,timestamp:new Date().toISOString(),source:'test'});return false}catch{return true}}""")
             print('BAND AND QUOTE VALIDATION',check)
