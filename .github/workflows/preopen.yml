@@ -21,6 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - run: python private_quote.py --self-test
       - run: pip install numpy scipy exchange_calendars pandas
       - run: |
           git fetch origin terrain-archive
@@ -61,27 +62,34 @@ jobs:
             assert page.locator('#riskName').inner_text()=='警告'
             assert page.locator('#priceBall').get_attribute('fill')=='#f36b70'
             assert page.evaluate('state.provisional.l>quote.price')
+            page.evaluate("window.open=()=>null")
             page.locator('#fetchFutures').click()
             assert page.locator('#futuresSettings').evaluate('(e)=>e.open')
             assert '未接続' in page.locator('#futuresStatus').inner_text()
-            page.locator('#futuresKey').fill('synthetic-test-key')
+            price=page.evaluate('state.provisional.l-200')
+            page.locator('#manualFuturesPrice').fill(str(price))
+            page.locator('#applyFuturesManual').click()
+            assert page.locator('#priceType').inner_text()=='日経平均先物（手入力）'
+            assert page.locator('#riskName').inner_text()=='警告'
+            assert '約定時刻未確認' in page.locator('#quoteStatus').inner_text()
+            page.evaluate("document.documentElement.dataset.privateQuote='true'")
             received=[]
+            stamp=page.evaluate('new Date().toISOString()')
             def futures_route(route):
-              received.append(route.request.headers.get('apikey'))
-              q=page.evaluate("({p:String(state.provisional.l-200),t:Date.now()})")
-              route.fulfill(json={'ret':200,'data':[{'s':'NIY',**q}]},headers={'access-control-allow-origin':'*','access-control-allow-headers':'apikey'})
-            page.route('https://data.infoway.io/common/batch_trade/NIY',futures_route)
+              received.append(route.request.url)
+              route.fulfill(json={'symbol':'NIY=F','price':price-100,'timestamp':stamp,'source':'synthetic Yahoo fixture'})
+            page.route('**/futures.json',futures_route)
             page.locator('#fetchFutures').click()
             page.wait_for_function("document.getElementById('futuresStatus').textContent.startsWith('取得成功')")
-            assert received==['synthetic-test-key']
-            assert page.evaluate("mode==='futures' && futuresQuote.price===state.provisional.l-200")
+            assert len(received)==1
+            assert page.evaluate("mode==='futures' && futuresQuote.price===state.provisional.l-300")
             assert page.locator('#riskName').inner_text()=='警告'
             assert page.locator('#priceType').inner_text()=='日経平均先物（取得値）'
             assert page.locator('#priceBall').get_attribute('fill')=='#f36b70'
             page.locator('#auto').click()
             assert page.evaluate("mode==='auto'")
-
-
+            assert 'setInterval(' not in Path('phase2/daily.html').read_text()
+            assert len(received)==1
             b.close()
           PY
       - run: |
