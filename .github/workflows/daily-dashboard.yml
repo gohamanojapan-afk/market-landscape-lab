@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/daily-dashboard.yml'
       - 'phase2/daily.html'
+      - 'private_quote.py'
 concurrency:
   group: phase2-archive
   cancel-in-progress: false
@@ -16,6 +17,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - run: python private_quote.py --self-test
       - run: pip install playwright
       - run: python -m playwright install chromium --with-deps
       - run: |
@@ -100,8 +102,11 @@ jobs:
             page.wait_for_function("!selectedDay && !!state?.chart.d")
             layout()
             # Real archived forecast provides the model; quote test uses explicit synthetic prices.
-            real=json.loads((p/'live-forecast.json').read_text())
-            assert real['status']=='ok'
+            candidates=[json.loads(f.read_text()) for f in [p/'live-forecast.json',*sorted((p/'forecast-history').glob('*.json'),reverse=True)]]
+            real=next(a for a in candidates if a.get('status')=='ok' and len(a.get('terrain',[]))==801)
+            from datetime import datetime, timezone, timedelta
+            now=datetime(2026,12,7,3,0,tzinfo=timezone.utc)
+            page.clock.set_fixed_time(now)
             check=page.evaluate("""a=>{
               const m=referenceModel(a),bands=riskBands(m),mid=(m.l+m.r)/2;
               return {p:positionRisk(m,a.open).prob,expected:a.probability,levels:bands.map(b=>b.level),
@@ -122,8 +127,6 @@ jobs:
             assert page.locator('#priceType').inner_text()=='試算値'
             assert page.locator('#exit').inner_text()==initial
             layout()
-            from datetime import datetime, timezone, timedelta
-            now=datetime.now(timezone.utc)
             quotes=[dict(symbol='N225',price=real['open']+10,timestamp=(now-timedelta(minutes=2)).isoformat(),source='TEST FIXTURE'),dict(symbol='N225',price=real['open']+40,timestamp=(now-timedelta(minutes=1)).isoformat(),source='TEST FIXTURE')]
             idx=[0]
             def route_quote(route):
@@ -132,14 +135,14 @@ jobs:
             page.route('https://fixture.invalid/quote.json',route_quote)
             page.locator('#auto').click()
             page.evaluate("async()=>{feedURL='https://fixture.invalid/quote.json';await pollQuote()}")
-            # Ensure deterministic JST date in the fixture even around midnight.
-            if page.evaluate("quote?.date===today()"):
-              assert page.locator('#priceType').inner_text()=='遅延価格'
-              page.evaluate('async()=>await pollQuote()')
-              assert page.locator('.priceTrail').count()==1
-              assert page.locator('#priceBall animate').count()==2
-              assert 'TEST FIXTURE' in page.locator('#quoteStatus').inner_text()
-              assert page.locator('#exit').inner_text()==initial
+            assert page.evaluate("quote?.date===today()")
+            assert page.locator('#priceType').inner_text()=='遅延価格'
+            page.evaluate('async()=>await pollQuote()')
+            assert page.locator('.priceTrail').count()==1
+            assert page.locator('#priceBall animate').count()==2
+            assert 'TEST FIXTURE' in page.locator('#quoteStatus').inner_text()
+            assert page.locator('#exit').inner_text()==initial
+            layout()
             assert page.evaluate("""()=>{try{validateQuote({symbol:'N225',price:1,timestamp:new Date().toISOString(),source:'test'});return false}catch{return true}}""")
             print('BAND AND QUOTE VALIDATION',check)
             print('DASHBOARD VALIDATION',len(dates),len(stars),replay)
