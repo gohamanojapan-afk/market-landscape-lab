@@ -77,6 +77,16 @@ jobs:
       - run: python integration_research.py
       - run: python alarm_research.py
       - run: |
+          python - <<'PY'
+          import json
+          a=json.load(open('phase2/alarm-stats.json'))
+          assert a['candidates']==32
+          for t,v in a['targets'].items():
+            assert v['daily'] and len(v['ranking'])==32
+            for m in v['summary'].values():
+              assert sum(m[k] for k in ('tp','fp','tn','fn'))==len(v['daily'])
+          PY
+      - run: |
           python -m http.server 8765 &
           python - <<'PY'
           from playwright.sync_api import sync_playwright
