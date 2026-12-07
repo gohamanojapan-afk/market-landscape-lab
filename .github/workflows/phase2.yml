@@ -97,6 +97,13 @@ jobs:
             page.goto('http://localhost:8765/phase2/daily.html')
             page.wait_for_selector('#priceBall',timeout=60000)
             assert page.locator('#terrainCurve').count()==1
+            assert page.locator('#riskName').count()==1
+            risk_cases=page.evaluate("""() => {
+              const make=(p,x,a,b)=>({date:'20261207',status:'ok',probability:p,atr_ratio:x,alarms:{'0.9':{alarm:a},'0.95':{alarm:b},'1.0':{alarm:b}}});
+              return [make(.0001,2,false,false),make(.01,1,false,true),make(.15,.5,true,true),make(.3,.2,true,true),make(.01,.2,false,false),null,{...make(.01,1,false,false),date:'20261204'}].map(a=>classifyRisk(a,'20261207').level)
+            }""")
+            assert risk_cases==[0,1,2,3,3,-1,-1],risk_cases
+            assert page.locator('#priceBall').get_attribute('fill') in ['#66d5b4','#e5ce55','#f49a45','#f36b70','#a5b8c5']
             page.locator('#open').click()
             assert page.locator('#priceType').inner_text()=='始値'
             if page.locator('#close').is_enabled():
