@@ -2,7 +2,7 @@ name: Phase two historical build
 on:
   workflow_dispatch:
   schedule:
-    - cron: '30 3 * * 1-5'
+    - cron: '0 7 * * 1-5'
   push:
     paths:
       - 'phase2_build.py'
@@ -17,6 +17,7 @@ on:
       - 'hyperparameter_research.py'
       - 'precision_research.py'
       - 'integration_research.py'
+      - 'alarm_research.py'
       - '.github/workflows/phase2.yml'
 concurrency:
   group: phase2-archive
@@ -44,7 +45,13 @@ jobs:
           path: phase2
           key: terrain-v1-${{ github.run_id }}
           restore-keys: terrain-v1-
-      - run: git checkout HEAD -- phase2/index.html
+      - run: |
+          git checkout HEAD -- phase2/index.html
+          if git cat-file -e origin/terrain-archive:phase2/live-forecast.json 2>/dev/null; then
+            git show origin/terrain-archive:phase2/live-forecast.json > phase2/live-forecast.json
+          else
+            rm -f phase2/live-forecast.json
+          fi
       - run: python phase2_build.py
       - run: python density_research.py
       - run: python conditional_research.py
@@ -68,6 +75,7 @@ jobs:
           PY
       - run: python precision_research.py
       - run: python integration_research.py
+      - run: python alarm_research.py
       - run: |
           python -m http.server 8765 &
           python - <<'PY'
@@ -81,6 +89,9 @@ jobs:
             assert page.locator('#densityplot path').count()==4
             page.wait_for_selector('#conditionalplot path',timeout=60000)
             assert page.locator('#conditionalplot path').count()==2
+            page.wait_for_function("document.getElementById('alarmstats').textContent.includes('selected')",timeout=60000)
+            page.locator('#alarmtarget').select_option('1.0')
+            assert '見逃し' in page.locator('#alarmstats').inner_text()
             page.wait_for_selector('#intcal circle',timeout=60000)
             assert 'fixed_normal' in page.locator('#intstats').inner_text()
             assert '90%' in page.locator('#intinfo').inner_text()
