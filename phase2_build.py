@@ -62,5 +62,6 @@ for a,b in zip(dates,dates[1:]):
      manifest['scale'][key]=max(manifest['scale'].get(key,1),float(np.max(np.abs(v))))
  manifest['months'].setdefault(b[:6],[]).append(b)
  print(b,'ready',flush=True)
+manifest['completed_through']=max((d for ds in manifest['months'].values() for d in ds),default='')
 (out/'manifest.json').write_text(json.dumps(manifest))
 print('Sessions:',sum(map(len,manifest['months'].values())),'Missing:',len(manifest['missing']))

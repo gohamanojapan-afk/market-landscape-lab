@@ -7,6 +7,7 @@ on:
     paths:
       - 'phase2_build.py'
       - 'phase2/index.html'
+      - 'phase2/daily.html'
       - 'audit_archive.py'
       - 'density_research.py'
       - 'conditional_research.py'
@@ -38,7 +39,7 @@ jobs:
           git fetch origin terrain-archive || true
           if git rev-parse --verify origin/terrain-archive >/dev/null 2>&1; then
             git archive origin/terrain-archive phase2 | tar -x
-            git checkout HEAD -- phase2/index.html
+            git checkout HEAD -- phase2/index.html phase2/daily.html
           fi
       - uses: actions/cache@v4
         with:
@@ -46,7 +47,7 @@ jobs:
           key: terrain-v1-${{ github.run_id }}
           restore-keys: terrain-v1-
       - run: |
-          git checkout HEAD -- phase2/index.html
+          git checkout HEAD -- phase2/index.html phase2/daily.html
           if git cat-file -e origin/terrain-archive:phase2/live-forecast.json 2>/dev/null; then
             git show origin/terrain-archive:phase2/live-forecast.json > phase2/live-forecast.json
           else
@@ -93,6 +94,19 @@ jobs:
           with sync_playwright() as p:
             b=p.chromium.launch()
             page=b.new_page()
+            page.goto('http://localhost:8765/phase2/daily.html')
+            page.wait_for_selector('#priceBall',timeout=60000)
+            assert page.locator('#terrainCurve').count()==1
+            page.locator('#open').click()
+            assert page.locator('#priceType').inner_text()=='始値'
+            if page.locator('#close').is_enabled():
+              page.locator('#close').click()
+              assert page.locator('#priceType').inner_text()=='確定終値'
+            page.locator('#zoom').click()
+            assert page.locator('#priceBall').count()==1
+            page.set_viewport_size({'width':390,'height':844})
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+            page.set_viewport_size({'width':1280,'height':720})
             page.goto('http://localhost:8765/phase2/')
             page.wait_for_selector('#plot circle',timeout=60000)
             page.wait_for_selector('#densityplot path',timeout=60000)
