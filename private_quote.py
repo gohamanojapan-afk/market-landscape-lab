@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 ARCHIVE = "https://raw.githubusercontent.com/gohamanojapan-afk/market-landscape-lab/terrain-archive/phase2/"
 QUOTE = "https://api.twelvedata.com/quote?symbol=N225&country=Japan&interval=1min"
-ASSET = re.compile(r"(?:manifest|live-forecast|slope-stats|alarm-stats)\.json|forecast-history/\d{8}\.json|\d{6}/\d{8}\.(?:json|bin)")
+ASSET = re.compile(r"(?:manifest|live-forecast|slope-stats|alarm-stats|preopen)\.json|forecast-history/\d{8}\.json|\d{6}/\d{8}\.(?:json|bin)")
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
@@ -67,7 +67,32 @@ class YahooQuoteClient:
         frame = yf.Ticker("^N225").history(period="1d", interval="1m", auto_adjust=False, raise_errors=True)
         return latest([(t.to_pydatetime(), v) for t, v in frame["Close"].items()], datetime.now(JST))
 
-def handler(client, port):
+def normalize_futures(rows, now):
+    from datetime import timedelta
+    valid = []
+    for stamp, value in rows:
+        if stamp.tzinfo is None:
+            continue
+        try: price = float(value)
+        except (ValueError, TypeError): continue
+        if not math.isfinite(price) or not 20000 <= price <= 100000 or not timedelta(0) <= now-stamp <= timedelta(hours=18):
+            continue
+        valid.append((stamp, price))
+    if not valid: raise ValueError("No recent valid NIY futures price")
+    stamp, price = max(valid, key=lambda x:x[0])
+    return dict(symbol="NIY=F",price=round(price,2),timestamp=stamp.isoformat(),source="Yahoo Finance NIY=F / 1min bar (possibly delayed)")
+
+class YahooFuturesClient:
+    def fetch(self):
+        import yfinance as yf
+        ticker = yf.Ticker("NIY=F")
+        frame = ticker.history(period="5d",interval="1m",auto_adjust=False,raise_errors=True)
+        meta = ticker.history_metadata
+        if meta.get("currency") != "JPY" or meta.get("instrumentType") != "FUTURE" or meta.get("symbol") != "NIY=F":
+            raise ValueError("Unexpected instrument or currency")
+        return normalize_futures([(t.to_pydatetime(),v) for t,v in frame["Close"].items()],datetime.now(timezone.utc))
+
+def handler(client, port, futures_client=None):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
             pass
@@ -93,11 +118,15 @@ def handler(client, port):
                     html = html.replace('href="index.html"', 'href="https://gohamanojapan-afk.github.io/market-landscape-lab/phase2/"')
                     html = html.replace('<html lang="ja">', '<html lang="ja" data-private-quote="true">')
                     self.send_bytes(200, html.encode(), "text/html; charset=utf-8")
-                elif path == "/quote.json":
+                elif path in ("/quote.json", "/futures.json"):
                     if self.headers.get("Origin") not in (None, f"http://127.0.0.1:{port}", f"http://localhost:{port}"):
                         self.send_bytes(403, b"Forbidden", "text/plain")
                         return
-                    self.send_bytes(200, json.dumps(client.fetch(), allow_nan=False).encode(), "application/json")
+                    selected = client if path == "/quote.json" else futures_client
+                    if selected is None:
+                        self.send_bytes(404, b"Provider unavailable", "text/plain")
+                        return
+                    self.send_bytes(200, json.dumps(selected.fetch(), allow_nan=False).encode(), "application/json")
                 elif ASSET.fullmatch(path.lstrip("/")):
                     with OPENER.open(ARCHIVE + path.lstrip("/"), timeout=15) as response:
                         data = response.read(20_000_001)
@@ -123,11 +152,17 @@ def selftest():
         else: raise AssertionError("accepted bad quote")
     assert ASSET.fullmatch("202612/20261207.bin") and not ASSET.fullmatch("../secret")
     assert ASSET.fullmatch("forecast-history/20261207.json") and not ASSET.fullmatch("https://other.host/data")
+    from datetime import timedelta
+    now = datetime(2026,12,8,0,0,tzinfo=timezone.utc)
+    fq = normalize_futures([(now-timedelta(hours=19),59000),(now-timedelta(minutes=3),60000),(now-timedelta(minutes=1),60010),(now+timedelta(minutes=1),99999)],now)
+    assert fq["symbol"]=="NIY=F" and fq["price"]==60010
+    class FakeFutures:
+        def fetch(self): return fq
     class FakeClient:
         def fetch(self): return q
     with ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler) as server:
         port = server.server_address[1]
-        server.RequestHandlerClass = handler(FakeClient(), port)
+        server.RequestHandlerClass = handler(FakeClient(), port, FakeFutures())
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
@@ -135,6 +170,9 @@ def selftest():
             with urllib.request.urlopen(url) as response:
                 assert json.load(response) == q
                 assert response.headers["Cache-Control"] == "no-store"
+                assert response.headers.get("Access-Control-Allow-Origin") is None
+            with urllib.request.urlopen(url.replace("quote.json","futures.json")) as response:
+                assert json.load(response)==fq
                 assert response.headers.get("Access-Control-Allow-Origin") is None
             for headers in [{"Origin": "https://elsewhere.invalid"}, {"Host": "elsewhere.invalid"}, {"Sec-Fetch-Site": "cross-site"}]:
                 try: urllib.request.urlopen(urllib.request.Request(url, headers=headers))
@@ -153,7 +191,7 @@ def main():
     if args.self_test:
         selftest()
         return
-    print("Personal use only. Confirm permission for automated retrieval and local display from your selected provider. No redistribution.")
+    print("Personal use only. Confirm permission for automated retrieval and local display from your selected provider, including NIY=F futures if using Yahoo. No redistribution.")
     if input("確認済みの場合のみ YES と入力: ").strip() != "YES":
         return
     if args.provider == "yahoo":
@@ -164,7 +202,7 @@ def main():
             raise SystemExit("API key required")
         client = QuoteClient(key.strip())
     # Fetch only when the page requests /quote.json; no startup or scheduled retrieval.
-    with ThreadingHTTPServer(("127.0.0.1", args.port), handler(client, args.port)) as server:
+    with ThreadingHTTPServer(("127.0.0.1", args.port), handler(client, args.port, YahooFuturesClient() if args.provider == "yahoo" else None)) as server:
         url = f"http://127.0.0.1:{args.port}/daily.html"
         print("Private dashboard:", url)
         if not args.no_browser: webbrowser.open(url)
