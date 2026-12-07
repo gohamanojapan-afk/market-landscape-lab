@@ -98,6 +98,47 @@ jobs:
             page.locator('#todayDay').click()
             page.wait_for_function("!selectedDay && !!state?.chart.d")
             layout()
+            # Real archived forecast provides the model; quote test uses explicit synthetic prices.
+            real=json.loads((p/'live-forecast.json').read_text())
+            assert real['status']=='ok'
+            check=page.evaluate("""a=>{
+              const m=referenceModel(a),bands=riskBands(m),mid=(m.l+m.r)/2;
+              return {p:positionRisk(m,a.open).prob,expected:a.probability,levels:bands.map(b=>b.level),
+                full:Math.abs(bands.reduce((s,b)=>s+b.b-b.a,0)-(m.r-m.l))<1e-5,
+                edges:[positionRisk(m,m.l).level,positionRisk(m,m.r).level],center:positionRisk(m,mid).level,
+                correct:bands.every(b=>positionRisk(m,(b.a+b.b)/2).level===b.level)};
+            }""",real)
+            assert abs(check['p']-check['expected'])<2e-7 and check['full'] and check['correct'] and check['edges']==[3,3],check
+            page.evaluate("""a=>{let d=today();selectedDay=null;state={chart:{d,oi:a.oi_date,u:a.terrain,open:a.open,close:null,origin:'live'},live:{...a,date:d},latest:d};mode='auto';render();forecast(state.live,d)}""",real)
+            assert page.locator('.riskBand').count()>=1
+            initial=page.locator('#exit').inner_text()
+            page.locator('#simMode').click()
+            page.locator('#simPrice').fill(str(real['basin'][4]-10))
+            page.locator('#applySim').click()
+            assert page.locator('#positionRisk').inner_text()=='警告'
+            assert page.locator('#priceType').inner_text()=='試算値'
+            assert page.locator('#exit').inner_text()==initial
+            layout()
+            from datetime import datetime, timezone, timedelta
+            now=datetime.now(timezone.utc)
+            quotes=[dict(symbol='N225',price=real['open']+10,timestamp=(now-timedelta(minutes=2)).isoformat(),source='TEST FIXTURE'),dict(symbol='N225',price=real['open']+40,timestamp=(now-timedelta(minutes=1)).isoformat(),source='TEST FIXTURE')]
+            idx=[0]
+            def route_quote(route):
+              route.fulfill(json=quotes[min(idx[0],1)],headers={'access-control-allow-origin':'*'})
+              idx[0]+=1
+            page.route('https://fixture.invalid/quote.json',route_quote)
+            page.locator('#auto').click()
+            page.evaluate("async()=>{feedURL='https://fixture.invalid/quote.json';await pollQuote()}")
+            # Ensure deterministic JST date in the fixture even around midnight.
+            if page.evaluate("quote?.date===today()"):
+              assert page.locator('#priceType').inner_text()=='遅延価格'
+              page.evaluate('async()=>await pollQuote()')
+              assert page.locator('.priceTrail').count()==1
+              assert page.locator('#priceBall animate').count()==2
+              assert 'TEST FIXTURE' in page.locator('#quoteStatus').inner_text()
+              assert page.locator('#exit').inner_text()==initial
+            assert page.evaluate("""()=>{try{validateQuote({symbol:'N225',price:1,timestamp:new Date().toISOString(),source:'test'});return false}catch{return true}}""")
+            print('BAND AND QUOTE VALIDATION',check)
             print('DASHBOARD VALIDATION',len(dates),len(stars),replay)
             browser.close()
           PY
