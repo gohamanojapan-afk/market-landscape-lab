@@ -9,6 +9,8 @@ raw=R/'raw';raw.mkdir(exist_ok=True)
 inventory=json.loads((R/'archive_inventory.json').read_text())
 df=yf.Ticker('^N225').history(start='2023-11-30',end=(dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date()+dt.timedelta(days=1)).isoformat(),auto_adjust=False)
 prices={t.strftime('%Y%m%d'):[float(row[k]) for k in ('Open','High','Low','Close')] for t,row in df.iterrows()}
+now=dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))
+if (now.hour,now.minute)<(15,45):prices.pop(now.strftime('%Y%m%d'),None)
 dates=sorted(prices)
 xs=np.arange(20000,100001,100,dtype=float)
 manifest={'scale':{},'axis':[20000,100000,100],'months':{},'missing':[]}
@@ -44,6 +46,9 @@ for a,b in zip(dates,dates[1:]):
   binary.write_bytes(arr.tobytes())
   meta.write_text(json.dumps({'date':b,'oi':a,'prices':p,'keys':keys,'sha256':hashlib.sha256(binary.read_bytes()).hexdigest()}))
  record=json.loads(meta.read_text())
+ if record['oi']!=a:raise ValueError('Unexpected OI date '+b)
+ if record['prices']!=p:
+  record['prices']=p;meta.write_text(json.dumps(record))
  arr=np.fromfile(binary,dtype='<f4').reshape(len(record['keys']),len(xs))
  for s in (500,1000,2000):
   for m in ['all']+sorted({k.split(':')[1] for k in record['keys']}):
