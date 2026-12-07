@@ -50,6 +50,18 @@ jobs:
             assert page.locator('#priceType').inner_text()=='前営業日終値'
             assert page.locator('#open').is_disabled()
             assert page.locator('#terrainCurve').count()==1
+            assert page.locator('#riskTitle').inner_text()=='暫定警報レベル'
+            assert page.locator('#riskName').inner_text() in ['平常','注意報','警報','警告']
+            assert page.evaluate('state.provisional.provisional')
+            assert page.evaluate('positionRisk(state.provisional,state.provisional.l-100).level')==3
+            assert page.evaluate("positionRisk({...state.provisional,geometry:true},state.provisional.r+100).level")==3
+            assert page.evaluate("Number.isNaN(positionRisk({...state.provisional,geometry:true},state.provisional.anchor).prob)")
+            page.evaluate("""()=>{quote=validateQuote({symbol:'NIY=F',price:state.provisional.l-100,timestamp:new Date().toISOString(),source:'synthetic futures test'});mode='auto';render()}""")
+            assert page.locator('#priceType').inner_text()=='日経平均先物（取得値）'
+            assert page.locator('#riskName').inner_text()=='警告'
+            assert page.locator('#priceBall').get_attribute('fill')=='#f36b70'
+            assert page.evaluate('state.provisional.l>quote.price')
+
             b.close()
           PY
       - run: |
