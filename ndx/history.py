@@ -29,7 +29,7 @@ def normalize(path):
                     if v is not None and v.strip():return v.strip()
             return ''
         for row in reader:
-            contract=get(row,'contract','option symbol','option ticker','contract symbol')
+            contract=get(row,'contract','option symbol','option ticker','contract symbol','symbol')
             # Only parse standardized OCC/OSI contract identifier; do not infer root from underlying.
             m=re.fullmatch(r'(NDXP|NDX)\s*(\d{6})([CP])(\d{8})',contract.upper().removeprefix('O:'))
             root=get(row,'root','option root','option symbol','options symbol','symbol','option class').upper()
@@ -114,12 +114,17 @@ def build(directory,ohlc,sigma=450):
             else:tr=[]
         last=c
     result=dict(sigma=sigma,n=len(records),exits=sum(a[1] for a in records),missing=sorted(set(missing)),rows=details,status='insufficient_history')
-    if len(records)>=80 and result['exits']>=5:
+    if len(records)>=80 and result['exits']>=5 and sum(a[1] for a in records[:60])>=3:
         from alarm_research import run
-        # Use existing Nikkei model code with NDX-only training records.
+        # Only classify as evaluated when the chronological outer test has both classes.
         report=run(records)
-        if all(v['summary'] for v in report['targets'].values()):
-            result.update(status='validated_research',alarms=report)
+        def evaluable(v):
+            y=[r['y'] for r in v['daily']]
+            return bool(v['summary']) and 0<sum(y)<len(y)
+        if all(evaluable(v) for v in report['targets'].values()):
+            result.update(status='evaluated_research',alarms=report)
+        else:
+            result['reason']='outer chronological test lacks both exits and non-exits'
     return result
 def selftest():
     import tempfile
