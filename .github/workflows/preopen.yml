@@ -61,6 +61,26 @@ jobs:
             assert page.locator('#riskName').inner_text()=='警告'
             assert page.locator('#priceBall').get_attribute('fill')=='#f36b70'
             assert page.evaluate('state.provisional.l>quote.price')
+            page.locator('#fetchFutures').click()
+            assert page.locator('#futuresSettings').evaluate('(e)=>e.open')
+            assert '未接続' in page.locator('#futuresStatus').inner_text()
+            page.locator('#futuresKey').fill('synthetic-test-key')
+            received=[]
+            def futures_route(route):
+              received.append(route.request.headers.get('apikey'))
+              q=page.evaluate("({p:String(state.provisional.l-200),t:Date.now()})")
+              route.fulfill(json={'ret':200,'data':[{'s':'NIY',**q}]},headers={'access-control-allow-origin':'*','access-control-allow-headers':'apikey'})
+            page.route('https://data.infoway.io/common/batch_trade/NIY',futures_route)
+            page.locator('#fetchFutures').click()
+            page.wait_for_function("document.getElementById('futuresStatus').textContent.startsWith('取得成功')")
+            assert received==['synthetic-test-key']
+            assert page.evaluate("mode==='futures' && futuresQuote.price===state.provisional.l-200")
+            assert page.locator('#riskName').inner_text()=='警告'
+            assert page.locator('#priceType').inner_text()=='日経平均先物（取得値）'
+            assert page.locator('#priceBall').get_attribute('fill')=='#f36b70'
+            page.locator('#auto').click()
+            assert page.evaluate("mode==='auto'")
+
 
             b.close()
           PY
