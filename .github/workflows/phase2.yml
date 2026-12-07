@@ -16,6 +16,7 @@ on:
       - 'probability_research.py'
       - 'hyperparameter_research.py'
       - 'precision_research.py'
+      - 'integration_research.py'
       - '.github/workflows/phase2.yml'
 concurrency:
   group: phase2-archive
@@ -66,6 +67,7 @@ jobs:
             if f in ('monotone','bayes','normal'): assert np.all(np.diff(p)<=1e-9)
           PY
       - run: python precision_research.py
+      - run: python integration_research.py
       - run: |
           python -m http.server 8765 &
           python - <<'PY'
@@ -79,6 +81,9 @@ jobs:
             assert page.locator('#densityplot path').count()==4
             page.wait_for_selector('#conditionalplot path',timeout=60000)
             assert page.locator('#conditionalplot path').count()==2
+            page.wait_for_selector('#intcal circle',timeout=60000)
+            assert 'fixed_normal' in page.locator('#intstats').inner_text()
+            assert '90%' in page.locator('#intinfo').inner_text()
             page.wait_for_selector('#prheat rect',timeout=60000)
             assert page.locator('#prcurve path').count()==2
             assert 'baseline' in page.locator('#prstats').inner_text()
