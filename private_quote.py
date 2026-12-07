@@ -1,6 +1,6 @@
 """Private, loopback-only Nikkei 225 quote bridge. No credentials or quotes are published.
-Requires a Twelve Data subscription explicitly covering intraday N225 personal use.
-Run: python private_quote.py (Python 3.9+; standard library only).
+Use an authorized Yahoo Finance or Twelve Data connection; requests are on demand.
+Run: python private_quote.py --provider yahoo (requires yfinance).
 """
 import argparse
 import getpass
@@ -60,6 +60,13 @@ class QuoteClient:
             self.cached, self.at = result, time.monotonic()
             return result
 
+class YahooQuoteClient:
+    def fetch(self):
+        import yfinance as yf
+        from latest_quote import latest, JST
+        frame = yf.Ticker("^N225").history(period="1d", interval="1m", auto_adjust=False, raise_errors=True)
+        return latest([(t.to_pydatetime(), v) for t, v in frame["Close"].items()], datetime.now(JST))
+
 def handler(client, port):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
@@ -84,7 +91,7 @@ def handler(client, port):
                 if path in ("/", "/daily.html"):
                     html = (ROOT / "phase2/daily.html").read_text(encoding="utf-8")
                     html = html.replace('href="index.html"', 'href="https://gohamanojapan-afk.github.io/market-landscape-lab/phase2/"')
-                    html = html.replace("</body>", '<script>feedURL=location.origin+"/quote.json";document.getElementById("feedURL").value=feedURL;pollQuote();</script></body>')
+                    html = html.replace('<html lang="ja">', '<html lang="ja" data-private-quote="true">')
                     self.send_bytes(200, html.encode(), "text/html; charset=utf-8")
                 elif path == "/quote.json":
                     if self.headers.get("Origin") not in (None, f"http://127.0.0.1:{port}", f"http://localhost:{port}"):
@@ -141,22 +148,22 @@ def main():
     p.add_argument("--self-test", action="store_true")
     p.add_argument("--port", type=int, default=8766)
     p.add_argument("--no-browser", action="store_true")
+    p.add_argument("--provider", choices=["yahoo", "twelvedata"], default="yahoo")
     args = p.parse_args()
     if args.self_test:
         selftest()
         return
-    print("Personal use only. Confirm that your Twelve Data subscription permits intraday N225 display and analysis. No redistribution.")
+    print("Personal use only. Confirm permission for automated retrieval and local display from your selected provider. No redistribution.")
     if input("確認済みの場合のみ YES と入力: ").strip() != "YES":
         return
-    key = os.environ.get("TWELVEDATA_API_KEY") or getpass.getpass("Twelve Data API key (not saved): ")
-    if not key.strip():
-        raise SystemExit("API key required")
-    client = QuoteClient(key.strip())
-    try:
-        q = client.fetch()
-    except Exception:
-        raise SystemExit("N225 quote unavailable: check subscription, entitlement, key, network and API limits.")
-    print("N225 quote received:", q["timestamp"], "(provider time)")
+    if args.provider == "yahoo":
+        client = YahooQuoteClient()
+    else:
+        key = os.environ.get("TWELVEDATA_API_KEY") or getpass.getpass("Twelve Data API key (not saved): ")
+        if not key.strip():
+            raise SystemExit("API key required")
+        client = QuoteClient(key.strip())
+    # Fetch only when the page requests /quote.json; no startup or scheduled retrieval.
     with ThreadingHTTPServer(("127.0.0.1", args.port), handler(client, args.port)) as server:
         url = f"http://127.0.0.1:{args.port}/daily.html"
         print("Private dashboard:", url)

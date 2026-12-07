@@ -61,6 +61,9 @@ jobs:
             page.route('https://raw.githubusercontent.com/gohamanojapan-afk/market-landscape-lab/quote-live/quote.json',lambda r:r.fulfill(status=404,body='not started',headers={'access-control-allow-origin':'*'}))
             page.goto('http://localhost:8765/phase2/daily.html')
             page.wait_for_selector('#priceBall',timeout=60000)
+            page.wait_for_function("!document.getElementById('reload').disabled")
+            assert 'setInterval(' not in (p/'daily.html').read_text()
+            assert page.locator('#reload').inner_text()=='最新情報を取得'
             assert page.locator('#historyDay option').count()>=len(dates)
             def select(d):
               page.locator('#historyDay').select_option(d)
@@ -142,10 +145,18 @@ jobs:
             assert page.evaluate("quote?.date===today()")
             assert page.locator('#priceType').inner_text()=='遅延価格'
             page.evaluate('async()=>await pollQuote()')
-            assert page.locator('.priceTrail').count()==1
-            assert page.locator('#priceBall animate').count()==2
+            assert page.locator('.priceTrail').count()==0
+            assert page.locator('#priceBall animate').count()==0
+            assert page.evaluate('quote.price')==quotes[1]['price']
             assert 'TEST FIXTURE' in page.locator('#quoteStatus').inner_text()
             assert page.locator('#exit').inner_text()==initial
+            before=idx[0]
+            page.clock.install(time=now)
+            page.clock.fast_forward(360000)
+            assert idx[0]==before, 'unexpected background price fetch'
+            page.locator('#reload').click()
+            page.wait_for_function("!document.getElementById('reload').disabled")
+            assert idx[0]==before+1, 'manual refresh must fetch exactly once'
             layout()
             assert page.evaluate("""()=>{try{validateQuote({symbol:'N225',price:1,timestamp:new Date().toISOString(),source:'test'});return false}catch{return true}}""")
             print('BAND AND QUOTE VALIDATION',check)

@@ -1,6 +1,8 @@
-# 日経平均の現在位置だけを表示
-既存の日足取得と同じ yfinance / ^N225 を使い、最新1分足の価格と時刻だけを取得する方式です。地形・正式予報・価格帯は再計算しません。公開画面は5分間隔で最新JSONを読み、当日地形の上でボールを移動します。取得間隔は価格の配信遅延とは別です。確定終値がある日は終値を優先します。
+# 現在位置の表示（必要時のみ）
+地形と色帯は固定。ページを開いた時と「最新情報を取得」を押した時だけ価格を読み込みます。タイマー・軌跡・移動アニメーション・5分間隔の価格収集スケジュールは廃止しました。確定終値がある日は終値優先です。
 
-利用条件: [Yahoo利用規約](https://legal.yahoo.com/us/en/yahoo/terms/otos/index.html) は事前許諾のない自動取得を制限し、[yfinance](https://ranaroussi.github.io/yfinance/) もデータは個人利用向けと説明しています。公開GitHubのquote-liveブランチは誰でも閲覧可能です。自動取得・公開利用の許諾を確認した場合にのみ、Settings > Secrets and variables > Actions > Variables で YAHOO_QUOTE_AUTHORIZED=true を設定してください。初期状態では定期取得・公開を行いません。許諾のない状態では手入力・既存の許諾済みJSON配信を利用できます。
+GitHub Pages は静的サイトのため、公開ページのボタンだけでは Python/yfinance を実行できません。公開版は接続済みの許諾済み JSON 配信の最新値を読み込み、未接続時は既存の始値・確定終値を表示します。別の HTTPS JSON 配信先も指定できます。
 
-テスト: python latest_quote.py --self-test （合成データのみ）。実価格取得の成功確認は許諾後の最初の営業日に行います。
+実際に開いた時・押した時に yfinance で ^N225 の最新1分足を取得する個人向け方式は、既存の private_quote.py を再利用します。利用許諾確認後に `pip install yfinance`、`python private_quote.py --provider yahoo` を実行します。ローカル端末だけで閲覧し、価格を公開しません。Twelve Data の既存方式は --provider twelvedata で選択可能です。
+
+[Yahoo利用規約](https://legal.yahoo.com/us/en/yahoo/terms/otos/index.html) は無許諾の自動取得を制限しています。公開 JSON を手動で更新する GitHub Actions は、取得・公開両方の許諾を確認し YAHOO_QUOTE_AUTHORIZED=true を設定した場合だけ手動実行できます。自動実行スケジュールはありません。実配信の接続は未確認です。
