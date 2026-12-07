@@ -1,0 +1,62 @@
+name: Nikkei preopen terrain
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 22 * * 0-4'
+  push:
+    paths:
+      - 'preopen.py'
+      - '.github/workflows/preopen.yml'
+permissions:
+  contents: write
+concurrency:
+  group: phase2-archive
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - run: pip install numpy scipy exchange_calendars pandas
+      - run: |
+          git fetch origin terrain-archive
+          git archive origin/terrain-archive phase2 | tar -x
+          git checkout HEAD -- phase2/daily.html
+          python preopen.py
+      - run: pip install playwright && python -m playwright install chromium --with-deps
+      - run: |
+          python -m http.server 8765 &
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+          f=Path('phase2/preopen.json')
+          if not f.exists(): raise SystemExit('preopen data absent')
+          a=json.loads(f.read_text())
+          with sync_playwright() as p:
+            b=p.chromium.launch()
+            page=b.new_page(viewport={'width':390,'height':844},timezone_id='Asia/Tokyo')
+            page.route('**/live-forecast.json',lambda route:route.fulfill(status=404))
+            page.route('**/quote.json',lambda route:route.fulfill(status=404))
+            page.goto('http://localhost:8765/phase2/daily.html')
+            page.wait_for_selector('#priceBall',timeout=30000)
+            assert page.evaluate('state.chart.d')==a['date']
+            assert page.evaluate('state.chart.oi')==a['oi_date']
+            assert page.evaluate('state.chart.prev')==a['previous_close']
+            assert page.locator('#priceType').inner_text()=='前営業日終値'
+            assert page.locator('#open').is_disabled()
+            assert page.locator('#terrainCurve').count()==1
+            b.close()
+          PY
+      - run: |
+          git config user.name 'terrain archive bot'
+          git config user.email 'actions@users.noreply.github.com'
+          git worktree add --detach /tmp/preopen-archive origin/terrain-archive
+          cp phase2/preopen.json phase2/daily.html /tmp/preopen-archive/phase2/
+          cd /tmp/preopen-archive
+          git add -f phase2/preopen.json phase2/daily.html
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m 'Publish latest Nikkei preopen terrain and previous close'
+          git push origin HEAD:terrain-archive
