@@ -6,6 +6,7 @@ on:
       - '.github/workflows/daily-dashboard.yml'
       - 'phase2/daily.html'
       - 'private_quote.py'
+      - 'latest_quote.py'
 concurrency:
   group: phase2-archive
   cancel-in-progress: false
@@ -18,6 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python private_quote.py --self-test
+      - run: python latest_quote.py --self-test
       - run: pip install playwright
       - run: python -m playwright install chromium --with-deps
       - run: |
@@ -56,6 +58,7 @@ jobs:
           with sync_playwright() as w:
             browser=w.chromium.launch()
             page=browser.new_page(viewport={'width':390,'height':844})
+            page.route('https://raw.githubusercontent.com/gohamanojapan-afk/market-landscape-lab/quote-live/quote.json',lambda r:r.fulfill(status=404,body='not started',headers={'access-control-allow-origin':'*'}))
             page.goto('http://localhost:8765/phase2/daily.html')
             page.wait_for_selector('#priceBall',timeout=60000)
             assert page.locator('#historyDay option').count()>=len(dates)
@@ -124,6 +127,7 @@ jobs:
             page.locator('#simPrice').fill(str(real['basin'][4]-10))
             page.locator('#applySim').click()
             assert page.locator('#positionRisk').inner_text()=='警告'
+            assert page.evaluate('referenceModel(state.live)===referenceModel(state.live) && riskBands(referenceModel(state.live))===riskBands(referenceModel(state.live))')
             assert page.locator('#priceType').inner_text()=='試算値'
             assert page.locator('#exit').inner_text()==initial
             layout()

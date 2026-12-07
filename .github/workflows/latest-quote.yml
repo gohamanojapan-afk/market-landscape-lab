@@ -1,0 +1,47 @@
+name: Latest Nikkei quote
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '*/5 0-6 * * 1-5'
+permissions:
+  contents: write
+concurrency:
+  group: quote-live
+  cancel-in-progress: false
+jobs:
+  update:
+    # Public raw quote branch requires permission for automated retrieval AND public display.
+    if: ${{ vars.YAHOO_QUOTE_AUTHORIZED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install yfinance
+      - run: python latest_quote.py --authorized --output /tmp/quote.json
+      - run: |
+          if [ ! -s /tmp/quote.json ]; then exit 0; fi
+          git config user.name 'quote bot'
+          git config user.email 'actions@users.noreply.github.com'
+          parent=''
+          if git fetch origin refs/heads/quote-live; then parent=$(git rev-parse FETCH_HEAD); fi
+          if [ -n "$parent" ]; then
+            git show "$parent:quote.json" > /tmp/previous.json
+            python - <<'PY'
+          import json
+          from datetime import datetime
+          from pathlib import Path
+          a=json.loads(Path('/tmp/quote.json').read_text())
+          b=json.loads(Path('/tmp/previous.json').read_text())
+          if datetime.fromisoformat(a['timestamp']) <= datetime.fromisoformat(b['timestamp']):
+              Path('/tmp/quote.json').unlink()
+          PY
+          fi
+          if [ ! -s /tmp/quote.json ]; then exit 0; fi
+          blob=$(git hash-object -w /tmp/quote.json)
+          tree=$(printf '100644 blob %s\tquote.json\n' "$blob" | git mktree)
+          if [ -n "$parent" ]; then
+            commit=$(echo 'Update latest quote' | git commit-tree "$tree" -p "$parent")
+          else
+            commit=$(echo 'Initialize latest quote' | git commit-tree "$tree")
+          fi
+          git push origin "$commit:refs/heads/quote-live"
