@@ -35,16 +35,18 @@ def main():
  now=datetime.now(ZoneInfo('Asia/Tokyo'));day=now.strftime('%Y%m%d')
  result=dict(date=day,asof=now.isoformat(),status='unavailable',model='SMA14 normal scale .75',target='close outside opening basin')
  try:
+  old=json.loads((P/'live-forecast.json').read_text()) if (P/'live-forecast.json').exists() else {}
+  if old.get('date')==day and old.get('status')=='ok':return
   cal=xc.get_calendar('XTKS');session=pd.Timestamp(now.date())
   if not cal.is_session(session):raise ValueError('non-trading day')
   if (now.hour,now.minute)<(9,0) or (now.hour,now.minute)>=(15,30):raise ValueError('outside forecast window')
   prev=cal.previous_session(session).strftime('%Y%m%d')
-  old=json.loads((P/'live-forecast.json').read_text()) if (P/'live-forecast.json').exists() else {}
-  if old.get('date')==day and old.get('status')=='ok':return
+  history=json.loads((P/'slope-stats.json').read_text())['rows']
+  if not history or max(a['date'] for a in history if a['date']<day)!=prev:raise ValueError('historical archive not refreshed through prior session')
   df=yf.Ticker('^N225').history(start=(now.date()-timedelta(days=60)).isoformat(),end=(now.date()+timedelta(days=1)).isoformat(),auto_adjust=False)
   prices={t.strftime('%Y%m%d'):{k:float(row[k]) for k in ('Open','High','Low','Close')} for t,row in df.iterrows()}
   if day not in prices or not math.isfinite(prices[day]['Open']) or prices[day]['Open']<=0:raise ValueError('current opening price unavailable')
-  days=[t.strftime('%Y%m%d') for t in cal.sessions_window(cal.previous_session(session),-14)]
+  days=[t.strftime('%Y%m%d') for t in cal.sessions_window(cal.previous_session(session),-15)]
   if any(d not in prices for d in days):raise ValueError('prior OHLC missing')
   tr=[]
   for a,b in zip(days,days[1:]):
