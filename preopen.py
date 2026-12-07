@@ -1,5 +1,6 @@
 """Pre-open terrain, using actual previous session JPX OI and archived close."""
-import json,tempfile
+import json,tempfile,hashlib
+import numpy as np
 from pathlib import Path
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -23,13 +24,22 @@ def main():
  assert 20000<=close<=100000
  links=Links();links.feed(fetch(INDEX).decode(errors='replace'))
  url=next((urljoin(INDEX,h) for h in links.links if h.endswith('Daily_Report_OSE_'+prev+'.zip')),None)
- if not url:raise ValueError('previous JPX daily report not listed: '+prev)
- with tempfile.TemporaryDirectory() as tmp:
-  z=Path(tmp)/('Daily_Report_OSE_'+prev+'.zip')
-  z.write_bytes(fetch(url));rows=parse(z)
- x,u=terrain(rows,day)
+ try:
+  if not url:raise ValueError('previous JPX daily report not listed: '+prev)
+  with tempfile.TemporaryDirectory() as tmp:
+   z=Path(tmp)/('Daily_Report_OSE_'+prev+'.zip')
+   z.write_bytes(fetch(url));rows=parse(z)
+  x,u=terrain(rows,day);oi_date=prev;status='fresh'
+ except Exception as e:
+  # Explicit provisional view, never claim old OI is current.
+  print('Full prior-day report unavailable:',e)
+  raw=(P/prev[:6]/(prev+'.bin')).read_bytes()
+  assert hashlib.sha256(raw).hexdigest()==meta['sha256']
+  a=np.frombuffer(raw,dtype='<f4').reshape(len(meta['keys']),801)
+  u=a[[k.startswith('1000:') for k in meta['keys']]].sum(axis=0,dtype=float)
+  oi_date=meta['oi'];status='stale';url='archived '+meta['sha256']
  assert len(u)==801 and u.max()>0
- result=dict(date=day,oi_date=prev,previous_close=round(close,2),terrain=u.tolist(),oi_source=url,price_source='archived Yahoo Finance ^N225 close',asof=now.isoformat())
+ result=dict(date=day,oi_date=oi_date,previous_session=prev,status=status,previous_close=round(close,2),terrain=u.tolist(),oi_source=url,price_source='archived Yahoo Finance ^N225 close',asof=now.isoformat())
  (P/'preopen.json').write_text(json.dumps(result,allow_nan=False))
- print('PREOPEN',day,prev,round(close,2),len(rows),float(u.max()))
+ print('PREOPEN',day,prev,round(close,2),status,oi_date,float(u.max()))
 if __name__=='__main__':main()
