@@ -1,0 +1,65 @@
+name: NDX initial terrain validation
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'ndx/index.html'
+      - '.github/workflows/ndx.yml'
+permissions:
+  contents: write
+concurrency:
+  group: phase2-archive
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install playwright
+      - run: python -m playwright install chromium --with-deps
+      - run: |
+          python -m http.server 8765 &
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+            b=p.chromium.launch()
+            page=b.new_page(viewport={'width':390,'height':844})
+            page.goto('http://localhost:8765/ndx/')
+            assert page.locator('#priceBall').count()==0
+            assert '未取得' in page.locator('#status').inner_text()
+            page.locator('#session').fill('2026-12-07')
+            page.locator('#report').fill('2026-12-04')
+            page.locator('#openPrice').fill('27000')
+            page.locator('#closePrice').fill('27100')
+            csv='root,expiry,strike,type,open_interest\nNDX,2026-12-18,24500,P,3000\nNDXP,2026-12-07,27000,C,5000\nNDX,2026-12-18,29500,C,4000\nNDX,2026-12-07,26000,P,10000\n'
+            page.locator('#csv').set_input_files({'name':'synthetic-test.csv','mimeType':'text/csv','buffer':csv.encode()})
+            page.locator('#import').click()
+            page.wait_for_selector('#priceBall')
+            assert page.evaluate('eligible(state.rows,state.day).length')==3
+            assert page.evaluate('state.price')==27100
+            assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+            before=page.locator('#terrainCurve').get_attribute('d')
+            page.locator('#inputPrice').fill('27200')
+            page.locator('#apply').click()
+            assert page.evaluate('state.price')==27200
+            assert '未判定' in page.locator('#risk').inner_text()
+            page.locator('#opening').click()
+            assert page.evaluate('state.price')==27000
+            assert page.evaluate("calculate([{k:100,oi:2}],100,125,25,450)[0]===2")
+            assert page.evaluate("()=>{try{parseCSV('root,expiry,strike,type,open_interest\\nQQQ,2026-12-18,500,C,5');return false}catch{return true}}")
+            print('NDX initial terrain validation passed (synthetic fixture only)')
+            b.close()
+          PY
+      - run: |
+          git config user.name 'terrain archive bot'
+          git config user.email 'actions@users.noreply.github.com'
+          git fetch origin terrain-archive
+          git worktree add --detach /tmp/ndx-archive origin/terrain-archive
+          mkdir -p /tmp/ndx-archive/ndx
+          cp ndx/index.html /tmp/ndx-archive/ndx/
+          cd /tmp/ndx-archive
+          git add -f ndx/index.html
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Publish NDX initial terrain viewer"
+          git push origin HEAD:terrain-archive
