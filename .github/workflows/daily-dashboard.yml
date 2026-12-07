@@ -1,0 +1,120 @@
+name: Daily dashboard focused validation
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/daily-dashboard.yml'
+concurrency:
+  group: phase2-archive
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install playwright
+      - run: python -m playwright install chromium --with-deps
+      - run: |
+          git fetch origin terrain-archive
+          git archive origin/terrain-archive phase2 | tar -x
+          git checkout HEAD -- phase2/daily.html
+          python - <<'PY'
+          import json, shutil
+          from pathlib import Path
+          p=Path('phase2/live-forecast.json')
+          a=json.loads(p.read_text())
+          if a.get('status')=='ok':
+            d=a['date']
+            assert len(d)==8 and d.isdigit()
+            dst=p.parent/'forecast-history'/(d+'.json')
+            dst.parent.mkdir(exist_ok=True)
+            if not dst.exists():shutil.copyfile(p,dst)
+            saved=json.loads(dst.read_text())
+            assert saved['date']==d and saved['status']=='ok'
+            assert saved['oi_date']<d and saved['train_last']<d
+            print('SAVED ACTUAL FORECAST',dst)
+          PY
+      - run: |
+          python -m http.server 8765 &
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+          p=Path('phase2')
+          manifest=json.loads((p/'manifest.json').read_text())
+          dates=sorted(d for ds in manifest['months'].values() for d in ds)
+          alarm=json.loads((p/'alarm-stats.json').read_text())
+          slope=json.loads((p/'slope-stats.json').read_text())['rows']
+          replay=alarm['targets']['0.9']['daily'][0]['date']
+          early=dates[0]
+          with sync_playwright() as w:
+            browser=w.chromium.launch()
+            page=browser.new_page(viewport={'width':390,'height':844})
+            page.goto('http://localhost:8765/phase2/daily.html')
+            page.wait_for_selector('#priceBall',timeout=60000)
+            assert page.locator('#historyDay option').count()>=len(dates)
+            def select(d):
+              page.locator('#historyDay').select_option(d)
+              page.wait_for_function("d=>state?.chart.d===d",arg=d)
+              assert page.locator('#priceBall').count()==1
+            def layout():
+              assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+              assert page.evaluate("!document.querySelector('#valleyLabel') || document.querySelector('#valleyLabel').getBBox().y + document.querySelector('#valleyLabel').getBBox().height < Math.min(...Array.from(document.querySelectorAll('.axisTick'),n=>n.getBBox().y))")
+            select(replay)
+            assert '時系列検証' in page.locator('#forecastStatus').inner_text()
+            assert page.locator('#exit').inner_text().startswith('合計離脱確率')
+            assert page.locator('#alarms .alarm').count()==3
+            layout()
+            page.locator('#open').click()
+            assert page.locator('#priceType').inner_text()=='始値'
+            layout()
+            page.locator('#close').click()
+            assert page.locator('#priceType').inner_text()=='確定終値'
+            layout()
+            select(early)
+            assert '予報なし' in page.locator('#forecastStatus').inner_text()
+            assert page.locator('#riskName').inner_text()=='未判定'
+            stars=page.evaluate('Array.from(historyEvents.keys())')
+            assert stars
+            page.locator('#starOnly').check()
+            select(stars[-1])
+            assert '☆' in page.locator('#eventNote').inner_text()
+            assert page.locator('#historyDay option').count()==len(stars)
+            page.locator('#starOnly').uncheck()
+            if page.locator('#nextDay').is_enabled():
+              page.locator('#nextDay').click()
+              page.wait_for_function("d=>state?.chart.d!==d && !!state?.chart.d",arg=stars[-1])
+              page.locator('#prevDay').click()
+              page.wait_for_function("d=>state?.chart.d===d",arg=stars[-1])
+            for saved in (p/'forecast-history').glob('*.json'):
+              a=json.loads(saved.read_text()); d=a['date']
+              if d in dates:
+                select(d)
+                assert '時系列検証' not in page.locator('#forecastStatus').inner_text()
+                assert page.evaluate('state.live.status')=='ok'
+            page.locator('#todayDay').click()
+            page.wait_for_function("!selectedDay && !!state?.chart.d")
+            layout()
+            print('DASHBOARD VALIDATION',len(dates),len(stars),replay)
+            browser.close()
+          PY
+      - run: |
+          git config user.name 'terrain archive bot'
+          git config user.email 'actions@users.noreply.github.com'
+          git worktree add --detach /tmp/daily-archive origin/terrain-archive
+          cp phase2/daily.html /tmp/daily-archive/phase2/
+          if [ -d phase2/forecast-history ]; then
+            mkdir -p /tmp/daily-archive/phase2/forecast-history
+            cp -n phase2/forecast-history/*.json /tmp/daily-archive/phase2/forecast-history/ || true
+          fi
+          cd /tmp/daily-archive
+          git add -f phase2/daily.html
+          if [ -d phase2/forecast-history ] && [ -n "$(ls -A phase2/forecast-history)" ]; then
+            git add -f phase2/forecast-history
+          fi
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Publish validated daily dashboard and preserved actual forecast"
+          git push origin HEAD:terrain-archive
