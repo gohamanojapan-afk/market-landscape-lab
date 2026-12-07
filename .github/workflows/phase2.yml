@@ -15,6 +15,7 @@ on:
       - 'slope_research.py'
       - 'probability_research.py'
       - 'hyperparameter_research.py'
+      - 'precision_research.py'
       - '.github/workflows/phase2.yml'
 concurrency:
   group: phase2-archive
@@ -52,6 +53,20 @@ jobs:
       - run: python probability_research.py
       - run: python hyperparameter_research.py
       - run: |
+          python - <<'PY'
+          import numpy as np
+          from precision_research import fit
+          x=np.linspace(.01,2,40); X=np.column_stack([x,x,x+1,np.sin(x)])
+          y=(x<.3).astype(int)
+          for f,t,l in [('logistic','sqrt',.1),('probit','sqrt',.1),('monotone','sqrt',.1),('bayes','linear',3),('normal','linear',1)]:
+            model=fit((14,f,t,l),X,y)
+            p=model(X); Z=X.copy(); Z[:,3]=1000
+            assert np.all(np.isfinite(p)) and np.all((p>0)&(p<1))
+            assert np.allclose(p,model(Z))
+            if f in ('monotone','bayes','normal'): assert np.all(np.diff(p)<=1e-9)
+          PY
+      - run: python precision_research.py
+      - run: |
           python -m http.server 8765 &
           python - <<'PY'
           from playwright.sync_api import sync_playwright
@@ -64,6 +79,11 @@ jobs:
             assert page.locator('#densityplot path').count()==4
             page.wait_for_selector('#conditionalplot path',timeout=60000)
             assert page.locator('#conditionalplot path').count()==2
+            page.wait_for_selector('#prheat rect',timeout=60000)
+            assert page.locator('#prcurve path').count()==2
+            assert 'baseline' in page.locator('#prstats').inner_text()
+            page.locator('#prmodel').select_option('normal')
+            assert page.locator('#prheat rect').count()==12
             page.wait_for_selector('#pcurve path',timeout=60000)
             assert 'ATR離脱確率' in page.locator('#pforecast').inner_text()
             page.wait_for_selector('#sroc path',timeout=60000)
