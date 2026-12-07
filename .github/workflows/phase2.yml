@@ -7,7 +7,6 @@ on:
     paths:
       - 'phase2_build.py'
       - 'phase2/index.html'
-      - 'phase2/daily.html'
       - 'audit_archive.py'
       - 'density_research.py'
       - 'conditional_research.py'

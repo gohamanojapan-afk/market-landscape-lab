@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - '.github/workflows/daily-dashboard.yml'
+      - 'phase2/daily.html'
 concurrency:
   group: phase2-archive
   cancel-in-progress: false
@@ -106,11 +107,13 @@ jobs:
               return {p:positionRisk(m,a.open).prob,expected:a.probability,levels:bands.map(b=>b.level),
                 full:Math.abs(bands.reduce((s,b)=>s+b.b-b.a,0)-(m.r-m.l))<1e-5,
                 edges:[positionRisk(m,m.l).level,positionRisk(m,m.r).level],center:positionRisk(m,mid).level,
-                correct:bands.every(b=>positionRisk(m,(b.a+b.b)/2).level===b.level)};
+                correct:bands.every(b=>positionRisk(m,(b.a+b.b)/2).level===b.level)&&bands.every((b,i)=>!i||b.level!==bands[i-1].level)};
             }""",real)
             assert abs(check['p']-check['expected'])<2e-7 and check['full'] and check['correct'] and check['edges']==[3,3],check
             page.evaluate("""a=>{let d=today();selectedDay=null;state={chart:{d,oi:a.oi_date,u:a.terrain,open:a.open,close:null,origin:'live'},live:{...a,date:d},latest:d};mode='auto';render();forecast(state.live,d)}""",real)
             assert page.locator('.riskBand').count()>=1
+            assert page.locator('.outsideBand').count()==2
+            assert page.evaluate("quoteAge({timestamp:new Date(0).toISOString()},31*60000)===31")
             initial=page.locator('#exit').inner_text()
             page.locator('#simMode').click()
             page.locator('#simPrice').fill(str(real['basin'][4]-10))
