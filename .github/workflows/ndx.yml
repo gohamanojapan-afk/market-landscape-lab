@@ -57,6 +57,16 @@ jobs:
             assert page.evaluate("state.rows[0].oi===1234 && state.rows[0].k===27000 && state.rows[1].root==='NDXP'")
             assert page.evaluate("""()=>{let r=parseCSV('Option Symbol,Expiration Date,Strike Price,Put/Call,Open Interest\\nNDX,12/18/2026,"27,000",Call,"1,234"');return r[0].expiry==='2026-12-18'&&r[0].oi===1234}""")
             assert page.evaluate("""()=>{try{parseCSV('contract,open_interest\\nNDX261218C27000000,5\\nNDX261218C27000000,7');return false}catch{return true}}""")
+            header='Products for this option symbol are traded on: \r\nCBOE ISE PHLX\r\n\r\n\t\tSeries/contract\t\tStrike\t\t\tOpen Interest\r\nProductSymbol\tyear\tMonth\tDay\tInteger\tDec\tC/P\tCall\tPut\tPosition Limit\t\r\n'
+            a='Series Search Results for NDX\r\n\r\n'+header+'NDX   \t\t2026\t12\t18\t27000\t125\tC P \t12\t34\t0\r\n'
+            d='Series Search Results for NDXP\r\n\r\n'+header+'NDXP  \t\t2026\t12\t07\t27100\t000\tC P \t56\t78\t0\r\n'
+            page.locator('#csv').set_input_files([{'name':'synthetic-ndx.txt','mimeType':'text/plain','buffer':a.encode()},{'name':'synthetic-ndxp.txt','mimeType':'text/plain','buffer':d.encode()}])
+            page.locator('#import').click()
+            page.wait_for_function("state.rows.length===4")
+            assert page.evaluate("state.rows[0].k===27000.125 && state.rows[1].oi===34 && state.rows[3].oi===78")
+            assert '180' in page.locator('#details').inner_text()
+            assert page.evaluate("a=>{try{parseFiles([a,a]);return false}catch{return true}}",a)
+            assert page.locator('#priceBall').count()==1
             print('NDX initial terrain validation passed (synthetic fixture only)')
             b.close()
           PY
