@@ -1,0 +1,60 @@
+name: Opening terrain forecast
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '20,45 0 * * 1-5'
+    - cron: '15 1 * * 1-5'
+  push:
+    paths:
+      - 'live_forecast.py'
+      - '.github/workflows/opening-forecast.yml'
+concurrency:
+  group: phase2-archive
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  opening:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install numpy scipy yfinance playwright exchange-calendars==4.13.1
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - run: |
+          git fetch origin terrain-archive
+          git archive origin/terrain-archive phase2 | tar -x
+      - run: |
+          python - <<'PY'
+          from live_forecast import basin,terrain
+          from alarm_research import selftest
+          import numpy as np
+          selftest()
+          x,u=terrain([('209912',60000,'C',100)],'20261207')
+          assert np.argmax(u)==400
+          assert basin(x,u,60000) is None
+          PY
+      - run: python -m playwright install chromium --with-deps
+      - run: python audit_archive.py
+        continue-on-error: true
+      - run: python live_forecast.py
+      - run: |
+          python - <<'PY'
+          import json
+          a=json.load(open('phase2/live-forecast.json'))
+          assert a['status'] in ('ok','unavailable')
+          if a['status']=='ok':
+            assert a['oi_date']<a['date'] and a['train_last']<a['date']
+            assert abs(a['left']+a['right']+a['stay']-1)<1e-9
+          else: assert a['reason']
+          PY
+      - run: |
+          git config user.name 'terrain archive bot'
+          git config user.email 'actions@users.noreply.github.com'
+          git worktree add --detach /tmp/forecast-archive origin/terrain-archive
+          cp phase2/live-forecast.json /tmp/forecast-archive/phase2/
+          cd /tmp/forecast-archive
+          git add -f phase2/live-forecast.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Publish opening-only forecast"
+          git push origin HEAD:terrain-archive
