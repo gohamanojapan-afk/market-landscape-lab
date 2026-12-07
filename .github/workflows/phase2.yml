@@ -113,6 +113,25 @@ jobs:
             assert page.locator('#priceBall').count()==1
             page.set_viewport_size({'width':390,'height':844})
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+            assert page.evaluate("!document.querySelector('#valleyLabel') || document.querySelector('#valleyLabel').getBBox().y + document.querySelector('#valleyLabel').getBBox().height < Math.min(...Array.from(document.querySelectorAll('.axisTick'),n=>n.getBBox().y))")
+            page.wait_for_function("document.querySelectorAll('#historyDay option').length >= 203")
+            assert page.evaluate("historyEvents.size >= 1")
+            star=page.evaluate("Array.from(historyEvents.keys()).find(d=>historyDates.includes(d))")
+            assert star
+            page.locator('#starOnly').check()
+            assert page.locator('#historyDay option').count() <= page.evaluate("historyEvents.size+1")
+            page.locator('#historyDay').select_option(star)
+            page.wait_for_function("d=>state?.chart.d===d",arg=star)
+            assert '☆' in page.locator('#eventNote').inner_text()
+            assert page.locator('#priceBall').count()==1
+            page.locator('#starOnly').uncheck()
+            page.locator('#nextDay').click()
+            page.wait_for_function("d=>state?.chart.d!==d && !!state?.chart.d",arg=star)
+            page.locator('#prevDay').click()
+            page.wait_for_function("d=>state?.chart.d===d",arg=star)
+            page.locator('#todayDay').click()
+            page.wait_for_function("state?.chart.d===historyDates.at(-1) || (!selectedDay && state?.chart.d===state?.latest)")
+            assert page.locator('#priceBall').count()==1
             page.set_viewport_size({'width':1280,'height':720})
             page.goto('http://localhost:8765/phase2/')
             page.wait_for_selector('#plot circle',timeout=60000)

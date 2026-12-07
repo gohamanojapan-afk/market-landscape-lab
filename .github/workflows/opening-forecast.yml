@@ -52,9 +52,27 @@ jobs:
           git config user.name 'terrain archive bot'
           git config user.email 'actions@users.noreply.github.com'
           git worktree add --detach /tmp/forecast-archive origin/terrain-archive
+          python - <<'PY'
+          import json, shutil
+          from pathlib import Path
+          dst=Path('/tmp/forecast-archive/phase2')
+          history=dst/'forecast-history'
+          history.mkdir(exist_ok=True)
+          # Save first successful actual forecast per date, including the prior day's file before replacement.
+          for p in [dst/'live-forecast.json',Path('phase2/live-forecast.json')]:
+            if not p.exists():continue
+            a=json.loads(p.read_text())
+            day=a.get('date','')
+            if a.get('status')=='ok' and len(day)==8 and day.isdigit():
+              target=history/(day+'.json')
+              if not target.exists():shutil.copyfile(p,target)
+          PY
           cp phase2/live-forecast.json /tmp/forecast-archive/phase2/
           cd /tmp/forecast-archive
           git add -f phase2/live-forecast.json
+          if [ -d phase2/forecast-history ] && [ -n "$(ls -A phase2/forecast-history)" ]; then
+            git add -f phase2/forecast-history
+          fi
           if git diff --cached --quiet; then exit 0; fi
           git commit -m "Publish opening-only forecast"
           git push origin HEAD:terrain-archive

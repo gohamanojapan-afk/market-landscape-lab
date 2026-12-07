@@ -50,12 +50,12 @@ function events(rows,missing=[]){
  const out=new Map();
  for(let i=0;i<rows.length;i++){let a=rows[i],prev=rows[i-1],flags=[];
  // Use the same fixed terrain for each comparison, not a changing valley identifier.
- if(a.y0===1&&a.open_basin&&a.close_basin)flags.push('当日始値の谷から終値が離脱');
- if(prev&&prev.y1===1&&prev.close_basin&&a.close_basin&&!missing.some(d=>prev.date<d&&d<a.date))flags.push('前営業日終値の谷から離脱');
- if(flags.length)out.set(a.date,{flags,from:prev?.close_basin?.[2],opening:a.open_basin?.[2],to:a.close_basin?.[2]});
+ if(a.y0===1&&a.open_basin)flags.push('当日始値の谷から終値が離脱');
+ if(prev&&prev.y1===1&&prev.close_basin&&!missing.some(d=>prev.date<d&&d<a.date))flags.push('前営業日終値の谷から離脱');
+ if(flags.length)out.set(a.date,{flags,from:prev&& !missing.some(d=>prev.date<d&&d<a.date)?prev.close_basin?.[2]:null,opening:a.open_basin?.[2],to:a.close_basin?.[2]});
  }return out;
 }
-function refreshNav(){let chosen=state?.chart.d||selectedDay||historyDates.at(-1),only=$('starOnly').checked,list=historyDates.filter(d=>!only||historyEvents.has(d)||d===chosen);$('historyDay').replaceChildren();for(let d of list.slice().reverse()){let o=document.createElement('option');o.value=d;o.textContent=(historyEvents.has(d)?'☆ ':'')+date(d);$('historyDay').append(o)}$('historyDay').value=chosen||'';let i=list.indexOf(chosen);$('prevDay').disabled=i<=0;$('nextDay').disabled=i<0||i>=list.length-1;let e=historyEvents.get(chosen);$('eventNote').textContent=e?'☆ '+e.flags.join('・')+(e.from!=null&&e.to!=null?' ｜ 前日谷底 '+e.from.toLocaleString('ja-JP')+' → 当日谷底 '+e.to.toLocaleString('ja-JP'):''):'☆ は終値が当日始値の谷または前営業日終値の固定谷を離脱した日（欠損時は判定しない）';}
+function refreshNav(){let chosen=state?.chart.d||selectedDay||historyDates.at(-1),only=$('starOnly').checked,list=historyDates.filter(d=>!only||historyEvents.has(d)||d===chosen);$('historyDay').replaceChildren();for(let d of list.slice().reverse()){let o=document.createElement('option');o.value=d;o.textContent=(historyEvents.has(d)?'☆ ':'')+date(d);$('historyDay').append(o)}$('historyDay').value=chosen||'';let i=list.indexOf(chosen);$('prevDay').disabled=i<=0;$('nextDay').disabled=i<0||i>=list.length-1;let e=historyEvents.get(chosen);$('eventNote').textContent=e?'☆ '+e.flags.join('・')+(e.from!=null&&e.to!=null?' ｜ 前日谷底 '+e.from.toLocaleString('ja-JP')+' → 当日谷底 '+e.to.toLocaleString('ja-JP'):e.opening!=null&&e.to!=null?' ｜ 始値谷底 '+e.opening.toLocaleString('ja-JP')+' → 終値谷底 '+e.to.toLocaleString('ja-JP'):''):'☆ は終値が当日始値の谷または前営業日終値の固定谷を離脱した日（欠損時は判定しない）';}
 function navigate(step){let d=state?.chart.d,list=historyDates.filter(x=>!$('starOnly').checked||historyEvents.has(x)||x===d),i=list.indexOf(d),next=list[i+step];if(next){selectedDay=next;mode='auto';load()}}
 function historicalForecast(chart){let a=alarmHistory?.targets?.['0.9']?.daily?.find(x=>x.date===chart.d),b=historyRows.find(x=>x.date===chart.d);if(!a||!b?.open_basin)return null;let alarms={};for(let k of ['0.9','0.95','1.0']){let z=alarmHistory.targets[k].daily.find(x=>x.date===chart.d);if(!z||z.y!==a.y||Math.abs(z.p-a.p)>1e-12)return null;alarms[k]={alarm:z.alarms.selected,rule:z.rules.selected}}
 return {date:chart.d,oi_date:chart.oi,status:'ok',replay:true,open:chart.open,basin:b.open_basin,probability:a.p,stay:1-a.p,atr_ratio:a.atr14,alarms};
