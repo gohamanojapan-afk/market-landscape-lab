@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - 'ndx/index.html'
+      - 'ndx/history.py'
       - '.github/workflows/ndx.yml'
 permissions:
   contents: write
@@ -16,7 +17,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: pip install playwright
+      - run: pip install playwright numpy scipy exchange_calendars pandas
+      - run: python ndx/history.py selftest
       - run: python -m playwright install chromium --with-deps
       - run: |
           python -m http.server 8765 &
