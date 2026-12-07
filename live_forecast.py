@@ -36,7 +36,7 @@ def main():
  result=dict(date=day,asof=now.isoformat(),status='unavailable',model='SMA14 normal scale .75',target='close outside opening basin')
  try:
   old=json.loads((P/'live-forecast.json').read_text()) if (P/'live-forecast.json').exists() else {}
-  if old.get('date')==day and old.get('status')=='ok':return
+  if old.get('date')==day and old.get('status')=='ok' and len(old.get('terrain',[]))==801:return
   cal=xc.get_calendar('XTKS');session=pd.Timestamp(now.date())
   if not cal.is_session(session):raise ValueError('non-trading day')
   if (now.hour,now.minute)<(9,0) or (now.hour,now.minute)>=(15,30):raise ValueError('outside forecast window')
@@ -81,7 +81,7 @@ def main():
   scale=.75*max(.01,float(np.sqrt(np.mean([r[2][14][3]**2 for r in records]))))
   l=(o-b[0])/atr;h=(b[-1]-o)/atr;pl=float(ndtr(-l/scale));pr=float(ndtr(-h/scale));p=pl+pr
   alarms={k:dict(**v,alarm=bool(alarm(v['rule'],p,min(l,h))),historical=report['targets'][k]['summary']['selected']) for k,v in report['deployment'].items()}
-  result.update(status='ok',open=o,atr14=atr,atr_ratio=min(l,h),left_ratio=l,right_ratio=h,basin=b,oi_date=prev,oi_source=source,price_source='Yahoo Finance ^N225',train_last=records[-1][0],train_n=len(records),scale=scale,probability=p,left=pl,right=pr,stay=1-p,alarms=alarms)
+  result.update(status='ok',terrain=u.tolist(),open=o,atr14=atr,atr_ratio=min(l,h),left_ratio=l,right_ratio=h,basin=b,oi_date=prev,oi_source=source,price_source='Yahoo Finance ^N225',train_last=records[-1][0],train_n=len(records),scale=scale,probability=p,left=pl,right=pr,stay=1-p,alarms=alarms)
  except Exception as e:
   result['reason']=str(e)
  (P/'live-forecast.json').write_text(json.dumps(result,allow_nan=False))
