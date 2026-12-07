@@ -238,14 +238,22 @@ jobs:
       - run: |
           git config user.name 'terrain archive bot'
           git config user.email 'actions@users.noreply.github.com'
+          # Start from the publication branch tree, not the source checkout.
+          # The workflow token must not alter .github/workflows on publication.
+          git fetch origin terrain-archive
+          parent=$(git rev-parse --verify origin/terrain-archive)
+          export GIT_INDEX_FILE="$(mktemp)"
+          rm -f "$GIT_INDEX_FILE"
+          git read-tree "$parent"
           git add -f phase2
           tree=$(git write-tree)
-          parent=$(git rev-parse --verify origin/terrain-archive || true)
-          if [ -n "$parent" ]; then
-            commit=$(echo 'Update terrain archive' | git commit-tree "$tree" -p "$parent")
-          else
-            commit=$(echo 'Initialize terrain archive' | git commit-tree "$tree")
+          if [ "$tree" = "$(git rev-parse "$parent^{tree}")" ]; then
+            rm -f "$GIT_INDEX_FILE"
+            exit 0
           fi
+          commit=$(echo 'Update terrain archive' | git commit-tree "$tree" -p "$parent")
+          rm -f "$GIT_INDEX_FILE"
+          unset GIT_INDEX_FILE
           git push origin "$commit:refs/heads/terrain-archive"
       - uses: actions/upload-artifact@v4
         with:
