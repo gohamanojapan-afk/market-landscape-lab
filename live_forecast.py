@@ -1,5 +1,5 @@
 """Opening-only live forecast: exact prior session OI, no current close used."""
-import json, math, tempfile
+import json, math, tempfile, hashlib
 from datetime import datetime,timedelta
 from zoneinfo import ZoneInfo
 from pathlib import Path
@@ -59,10 +59,20 @@ def main():
    links=Links();links.feed(fetch(INDEX).decode(errors='replace'))
    for href in links.links:
     if re.search(r'Daily_Report_OSE_'+prev+r'\.zip',href,re.I):inv[prev]=urljoin(INDEX,href)
-  if prev not in inv:raise ValueError('previous session OI unavailable')
-  with tempfile.TemporaryDirectory() as tmp:
-   z=Path(tmp)/('Daily_Report_OSE_'+prev+'.zip');z.write_bytes(fetch(inv[prev]));oi=parse(z)
-  x,u=terrain(oi,day);o=prices[day]['Open'];b=basin(x,u,o)
+  # Cached terrain is acceptable only with matching day, prior OI date, and SHA256.
+  meta=P/day[:6]/(day+'.json');binary=meta.with_suffix('.bin')
+  if prev in inv:
+   with tempfile.TemporaryDirectory() as tmp:
+    z=Path(tmp)/('Daily_Report_OSE_'+prev+'.zip');z.write_bytes(fetch(inv[prev]));oi=parse(z)
+   x,u=terrain(oi,day);source=inv[prev]
+  elif meta.exists() and binary.exists():
+   m=json.loads(meta.read_text());raw=binary.read_bytes()
+   if m['date']!=day or m['oi']!=prev or hashlib.sha256(raw).hexdigest()!=m['sha256']:raise ValueError('cached OI provenance mismatch')
+   x=np.arange(20000,100001,100);a=np.frombuffer(raw,dtype='<f4').reshape(len(m['keys']),len(x))
+   u=a[[k.startswith('1000:') for k in m['keys']]].sum(axis=0,dtype=float)
+   source='validated archived prior-session OI '+m['sha256']
+  else:raise ValueError('previous session OI unavailable')
+  o=prices[day]['Open'];b=basin(x,u,o)
   if not b:raise ValueError('no valid opening basin')
   records=[r for r in load() if r[0]<day]
   if len(records)<60:raise ValueError('insufficient completed training observations')
@@ -71,7 +81,7 @@ def main():
   scale=.75*max(.01,float(np.sqrt(np.mean([r[2][14][3]**2 for r in records]))))
   l=(o-b[0])/atr;h=(b[-1]-o)/atr;pl=float(ndtr(-l/scale));pr=float(ndtr(-h/scale));p=pl+pr
   alarms={k:dict(**v,alarm=bool(alarm(v['rule'],p,min(l,h))),historical=report['targets'][k]['summary']['selected']) for k,v in report['deployment'].items()}
-  result.update(status='ok',open=o,atr14=atr,atr_ratio=min(l,h),left_ratio=l,right_ratio=h,basin=b,oi_date=prev,oi_source=inv[prev],price_source='Yahoo Finance ^N225',train_last=records[-1][0],train_n=len(records),scale=scale,probability=p,left=pl,right=pr,stay=1-p,alarms=alarms)
+  result.update(status='ok',open=o,atr14=atr,atr_ratio=min(l,h),left_ratio=l,right_ratio=h,basin=b,oi_date=prev,oi_source=source,price_source='Yahoo Finance ^N225',train_last=records[-1][0],train_n=len(records),scale=scale,probability=p,left=pl,right=pr,stay=1-p,alarms=alarms)
  except Exception as e:
   result['reason']=str(e)
  (P/'live-forecast.json').write_text(json.dumps(result,allow_nan=False))
