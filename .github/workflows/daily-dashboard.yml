@@ -64,6 +64,20 @@ jobs:
             page.wait_for_function("!document.getElementById('reload').disabled")
             assert 'setInterval(' not in (p/'daily.html').read_text()
             assert page.locator('#reload').inner_text()=='最新情報を取得'
+            assert page.locator('#fetchCash').count()==1
+            assert page.locator('#fetchFutures').count()==1
+            refinement=page.evaluate("""()=>{
+              const w=[[54000,8000],[58000,3000],[60000,10000],[62000,4000],[67000,8000]];
+              const u=Array.from({length:801},(_,i)=>exactTerrain(w,20000+i*100));
+              const a=refinedBasin({u,weights:w},60000),b=refinedBasin({u},60000);
+              return {a:a.points,b:b.points,coarse:a.coarse,method:a.method,res:a.points.map((v,j)=>Math.abs(exactTerrain(w,v,j===1||j===3?2:1)))};
+            }""")
+            assert len(refinement['a'])==5 and all(a<b for a,b in zip(refinement['a'],refinement['a'][1:]))
+            assert max(abs(a-b) for a,b in zip(refinement['a'],refinement['b']))<1
+            assert any(abs(a-b)>1 for a,b in zip(refinement['a'],refinement['coarse']))
+            assert max(refinement['res'])<.001
+            print('REFINEMENT VALIDATION',refinement)
+
             assert page.locator('#historyDay option').count()>=len(dates)
             def select(d):
               page.locator('#historyDay').select_option(d)
