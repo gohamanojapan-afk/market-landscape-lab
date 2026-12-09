@@ -1,0 +1,31 @@
+name: Public Pages smoke test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/pages-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          python - <<'PY'
+          import json, urllib.request, time
+          base='https://gohamanojapan-afk.github.io/market-landscape-lab/phase2/'
+          def get(name):
+              with urllib.request.urlopen(base+name+'?smoke='+str(time.time_ns()), timeout=20) as r:
+                  assert r.status==200
+                  return r.read()
+          html=get('daily.html').decode()
+          for marker in ['function refinedBasin','id="fetchCash"','id="fetchFutures"']:
+              assert marker in html, 'Missing public feature '+marker
+          live=json.loads(get('live-forecast.json'))
+          manifest=json.loads(get('manifest.json'))
+          assert manifest['completed_through']
+          if live.get('status')=='ok':
+              assert len(live['terrain'])==801
+          print('PUBLIC PAGES VERIFIED: precision dashboard and both quote buttons; archive through', manifest['completed_through'], 'live date',live.get('date'))
+          PY
