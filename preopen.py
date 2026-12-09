@@ -8,7 +8,7 @@ from urllib.parse import urljoin
 import exchange_calendars as xc
 import pandas as pd
 from collect import fetch,parse,INDEX,Links
-from live_forecast import terrain
+from live_forecast import terrain,terrain_weights
 P=Path('phase2')
 def main():
  now=datetime.now(ZoneInfo('Asia/Tokyo'))
@@ -24,12 +24,13 @@ def main():
  assert 20000<=close<=100000
  links=Links();links.feed(fetch(INDEX).decode(errors='replace'))
  url=next((urljoin(INDEX,h) for h in links.links if h.endswith('Daily_Report_OSE_'+prev+'.zip')),None)
+ weights=None
  try:
   if not url:raise ValueError('previous JPX daily report not listed: '+prev)
   with tempfile.TemporaryDirectory() as tmp:
    z=Path(tmp)/('Daily_Report_OSE_'+prev+'.zip')
    z.write_bytes(fetch(url));rows=parse(z)
-  x,u=terrain(rows,day);oi_date=prev;status='fresh'
+  x,u=terrain(rows,day);weights=terrain_weights(rows,day);oi_date=prev;status='fresh'
  except Exception as e:
   # Explicit provisional view, never claim old OI is current.
   print('Full prior-day report unavailable:',e)
@@ -39,7 +40,7 @@ def main():
   u=a[[k.startswith('1000:') for k in meta['keys']]].sum(axis=0,dtype=float)
   oi_date=meta['oi'];status='stale';url='archived '+meta['sha256']
  assert len(u)==801 and u.max()>0
- result=dict(date=day,oi_date=oi_date,previous_session=prev,status=status,previous_close=round(close,2),terrain=u.tolist(),oi_source=url,price_source='archived Yahoo Finance ^N225 close',asof=now.isoformat())
+ result=dict(date=day,oi_date=oi_date,previous_session=prev,status=status,previous_close=round(close,2),terrain=u.tolist(),terrain_weights=weights,oi_source=url,price_source='archived Yahoo Finance ^N225 close',asof=now.isoformat())
  (P/'preopen.json').write_text(json.dumps(result,allow_nan=False))
  print('PREOPEN',day,prev,round(close,2),status,oi_date,float(u.max()))
 if __name__=='__main__':main()
