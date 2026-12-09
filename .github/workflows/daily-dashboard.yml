@@ -66,6 +66,19 @@ jobs:
             assert page.locator('#reload').inner_text()=='最新情報を取得'
             assert page.locator('#fetchCash').count()==1
             assert page.locator('#fetchFutures').count()==1
+            page.evaluate("window.open=()=>null")
+            page.locator('#fetchCash').click()
+            assert '未接続' in page.locator('#futuresStatus').inner_text()
+            manual=page.evaluate('state.chart.open??state.chart.prev??state.chart.close')
+            page.locator('#manualCashPrice').fill(str(manual))
+            page.locator('#applyCashManual').click()
+            assert page.locator('#priceType').inner_text()=='日経平均現物（手入力）'
+            page.locator('#zoom').click()
+            assert '手入力' in page.locator('#priceType').inner_text()
+            assert '時刻未確認' in page.locator('#quoteStatus').inner_text()
+            page.locator('#zoom').click()
+            page.locator('#auto').click()
+
             refinement=page.evaluate("""()=>{
               const w=[[54000,8000],[58000,3000],[60000,10000],[62000,4000],[67000,8000]];
               const u=Array.from({length:801},(_,i)=>exactTerrain(w,20000+i*100));
@@ -182,6 +195,14 @@ jobs:
             assert page.locator('#exit').inner_text()==initial
             layout()
             assert page.evaluate("""()=>{try{validateQuote({symbol:'N225',price:1,timestamp:new Date().toISOString(),source:'test'});return false}catch{return true}}""")
+            page.locator('#fetchCash').click()
+            page.wait_for_function("document.getElementById('futuresStatus').textContent.startsWith('取得成功')")
+            assert idx[0]==3 and page.evaluate("mode==='quote'")
+            page.unroute('https://fixture.invalid/quote.json')
+            page.route('https://fixture.invalid/quote.json',lambda r:r.fulfill(status=503,body='unavailable',headers={'access-control-allow-origin':'*'}))
+            page.locator('#fetchCash').click()
+            page.wait_for_function("document.getElementById('futuresStatus').textContent.includes('取得できません')")
+            assert page.evaluate('quote.price')==quotes[1]['price']
             print('BAND AND QUOTE VALIDATION',check)
             print('DASHBOARD VALIDATION',len(dates),len(stars),replay)
             browser.close()
