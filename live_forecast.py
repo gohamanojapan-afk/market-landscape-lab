@@ -14,6 +14,11 @@ def expiry(m):
  from datetime import date
  d=date(int(m[:4]),int(m[4:]),1)
  return m+str(8+(4-d.weekday())%7).zfill(2)
+def terrain_weights(rows,day):
+ weights={}
+ for m,k,t,v in rows:
+  if day<expiry(m) and v>0:weights[int(k)]=weights.get(int(k),0)+int(v)
+ return sorted([k,n] for k,n in weights.items())
 def terrain(rows,day):
  x=np.arange(20000,100001,100);u=np.zeros(len(x))
  for m,k,t,v in rows:
@@ -61,10 +66,11 @@ def main():
     if re.search(r'Daily_Report_OSE_'+prev+r'\.zip',href,re.I):inv[prev]=urljoin(INDEX,href)
   # Cached terrain is acceptable only with matching day, prior OI date, and SHA256.
   meta=P/day[:6]/(day+'.json');binary=meta.with_suffix('.bin')
+  weights=None
   if prev in inv:
    with tempfile.TemporaryDirectory() as tmp:
     z=Path(tmp)/('Daily_Report_OSE_'+prev+'.zip');z.write_bytes(fetch(inv[prev]));oi=parse(z)
-   x,u=terrain(oi,day);source=inv[prev]
+   x,u=terrain(oi,day);weights=terrain_weights(oi,day);source=inv[prev]
   elif meta.exists() and binary.exists():
    m=json.loads(meta.read_text());raw=binary.read_bytes()
    if m['date']!=day or m['oi']!=prev or hashlib.sha256(raw).hexdigest()!=m['sha256']:raise ValueError('cached OI provenance mismatch')
@@ -81,7 +87,7 @@ def main():
   scale=.75*max(.01,float(np.sqrt(np.mean([r[2][14][3]**2 for r in records]))))
   l=(o-b[0])/atr;h=(b[-1]-o)/atr;pl=float(ndtr(-l/scale));pr=float(ndtr(-h/scale));p=pl+pr
   alarms={k:dict(**v,alarm=bool(alarm(v['rule'],p,min(l,h))),historical=report['targets'][k]['summary']['selected']) for k,v in report['deployment'].items()}
-  result.update(status='ok',terrain=u.tolist(),open=o,atr14=atr,atr_ratio=min(l,h),left_ratio=l,right_ratio=h,basin=b,oi_date=prev,oi_source=source,price_source='Yahoo Finance ^N225',train_last=records[-1][0],train_n=len(records),scale=scale,probability=p,left=pl,right=pr,stay=1-p,alarms=alarms)
+  result.update(status='ok',terrain=u.tolist(),terrain_weights=weights,open=o,atr14=atr,atr_ratio=min(l,h),left_ratio=l,right_ratio=h,basin=b,oi_date=prev,oi_source=source,price_source='Yahoo Finance ^N225',train_last=records[-1][0],train_n=len(records),scale=scale,probability=p,left=pl,right=pr,stay=1-p,alarms=alarms)
  except Exception as e:
   result['reason']=str(e)
  (P/'live-forecast.json').write_text(json.dumps(result,allow_nan=False))
