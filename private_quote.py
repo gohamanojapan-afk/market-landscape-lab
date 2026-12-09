@@ -64,7 +64,11 @@ class YahooQuoteClient:
     def fetch(self):
         import yfinance as yf
         from latest_quote import latest, JST
-        frame = yf.Ticker("^N225").history(period="1d", interval="1m", auto_adjust=False, raise_errors=True)
+        ticker = yf.Ticker("^N225")
+        frame = ticker.history(period="1d", interval="1m", auto_adjust=False, raise_errors=True, timeout=8)
+        meta = ticker.history_metadata
+        if meta.get("symbol") != "^N225" or meta.get("currency") != "JPY" or meta.get("instrumentType") != "INDEX":
+            raise ValueError("Unexpected cash instrument or currency")
         return latest([(t.to_pydatetime(), v) for t, v in frame["Close"].items()], datetime.now(JST))
 
 def normalize_futures(rows, now):
@@ -86,7 +90,7 @@ class YahooFuturesClient:
     def fetch(self):
         import yfinance as yf
         ticker = yf.Ticker("NIY=F")
-        frame = ticker.history(period="5d",interval="1m",auto_adjust=False,raise_errors=True)
+        frame = ticker.history(period="5d",interval="1m",auto_adjust=False,raise_errors=True,timeout=8)
         meta = ticker.history_metadata
         if meta.get("currency") != "JPY" or meta.get("instrumentType") != "FUTURE" or meta.get("symbol") != "NIY=F":
             raise ValueError("Unexpected instrument or currency")
@@ -184,6 +188,7 @@ def selftest():
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--self-test", action="store_true")
+    p.add_argument("--live-test", action="store_true", help="With provider permission, retrieve both real Yahoo prices once; do not publish")
     p.add_argument("--port", type=int, default=8766)
     p.add_argument("--no-browser", action="store_true")
     p.add_argument("--provider", choices=["yahoo", "twelvedata"], default="yahoo")
@@ -194,6 +199,17 @@ def main():
     print("Personal use only. Confirm permission for automated retrieval and local display from your selected provider, including NIY=F futures if using Yahoo. No redistribution.")
     if input("確認済みの場合のみ YES と入力: ").strip() != "YES":
         return
+    if args.live_test:
+        if args.provider != "yahoo":
+            raise SystemExit("--live-test requires the Yahoo provider")
+        failed = False
+        for label, client in [("cash", YahooQuoteClient()), ("futures", YahooFuturesClient())]:
+            try:
+                print(label, json.dumps(client.fetch(), ensure_ascii=False, allow_nan=False))
+            except Exception as e:
+                print(label, "FAILED:", type(e).__name__, str(e)[:200])
+                failed = True
+        raise SystemExit(1 if failed else 0)
     if args.provider == "yahoo":
         client = YahooQuoteClient()
     else:
