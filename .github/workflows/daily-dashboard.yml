@@ -212,7 +212,7 @@ jobs:
             page.locator('#perImport').click()
             assert '許諾' in page.locator('#perFeedStatus').inner_text()
             page.locator('#perAuthorized').check()
-            page.locator('#perCSV').fill('20261203,58000,15,18\\n20261204,58500,15.1,18.1')
+            page.locator('#perCSV').fill('20261203,58000,15,18\n20261204,58500,15.1,18.1')
             page.locator('#perImport').click()
             assert '成功' in page.locator('#perFeedStatus').inner_text()
             assert page.evaluate('perRows.length')==2
