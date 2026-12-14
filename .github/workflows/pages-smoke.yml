@@ -11,21 +11,26 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v4
       - run: |
           python - <<'PY'
-          import json, urllib.request, time
+          import hashlib, json, urllib.request, time
+          from pathlib import Path
           base='https://gohamanojapan-afk.github.io/market-landscape-lab/phase2/'
           def get(name):
               with urllib.request.urlopen(base+name+'?smoke='+str(time.time_ns()), timeout=20) as r:
                   assert r.status==200
                   return r.read()
-          html=get('daily.html').decode()
-          for marker in ['function refinedBasin','id="fetchCash"','id="fetchFutures"']:
+          raw=get('daily.html')
+          expected=Path('phase2/daily.html').read_bytes()
+          assert raw==expected, 'Public dashboard differs from main: '+hashlib.sha256(raw).hexdigest()+' != '+hashlib.sha256(expected).hexdigest()
+          html=raw.decode()
+          for marker in ['function refinedBasin','id="fetchCash"','id="fetchFutures"','id="perPanel"','id="perAuto"','id="perAuthorized"','function perSnapshot','function schedulePER']:
               assert marker in html, 'Missing public feature '+marker
           live=json.loads(get('live-forecast.json'))
           manifest=json.loads(get('manifest.json'))
           assert manifest['completed_through']
           if live.get('status')=='ok':
               assert len(live['terrain'])==801
-          print('PUBLIC PAGES VERIFIED: precision dashboard and both quote buttons; archive through', manifest['completed_through'], 'live date',live.get('date'))
+          print('PUBLIC PAGES VERIFIED: byte-identical latest dashboard, PER oscillator and consent controls; archive through', manifest['completed_through'], 'live date',live.get('date'))
           PY
