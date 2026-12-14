@@ -179,11 +179,11 @@ def per_selftest():
         c=PrivatePERClient(str(src),cache)
         assert len(c.fetch()["rows"])==1
         src.write_text(json.dumps({"rows":[row("2024-01-05",16)]}))
-        c.at=0
+        c.at=time.monotonic()-901
         assert len(c.fetch()["rows"])==2
         saved=cache.read_bytes()
         src.write_text(json.dumps({"rows":[row("2024-02-30",16)]}))
-        c.at=0
+        c.at=time.monotonic()-901
         try: c.fetch()
         except ValueError: pass
         else: raise AssertionError("invalid date accepted")
