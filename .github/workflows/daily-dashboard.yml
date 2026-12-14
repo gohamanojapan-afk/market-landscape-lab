@@ -205,6 +205,46 @@ jobs:
             assert page.evaluate('quote.price')==quotes[1]['price']
             print('BAND AND QUOTE VALIDATION',check)
             print('DASHBOARD VALIDATION',len(dates),len(stars),replay)
+            # PER: no network permission implied by public page, licensed test feed only.
+            assert page.locator('#perPanel').count()==1
+            page.locator('#perCSV').locator('xpath=ancestor::details').evaluate("(el)=>el.open=true")
+            page.locator('#perCSV').fill('20261203,58000,15,18')
+            page.locator('#perImport').click()
+            assert '許諾' in page.locator('#perFeedStatus').inner_text()
+            page.locator('#perAuthorized').check()
+            page.locator('#perCSV').fill('20261203,58000,15,18\\n20261204,58500,15.1,18.1')
+            page.locator('#perImport').click()
+            assert '成功' in page.locator('#perFeedStatus').inner_text()
+            assert page.evaluate('perRows.length')==2
+            data=page.evaluate("""()=>({
+              close:perSnapshot('20261204',58500,'close').value,
+              open:perSnapshot('20261204',58500,'open').value,
+              future:perSnapshot('20261207',60000,'quote','weighted',perRows,true).value,
+              sim:perSnapshot('20261207',60000,'sim').value
+            })""")
+            assert data['close']==15.1 and abs(data['open']-15*58500/58000)<1e-8 and data['future'] is None and data['sim'] is None
+            per_url='https://fixture.invalid/per.json'
+            page.route(per_url,lambda r:r.fulfill(json={'rows':[{'date':'20261204','close':58500,'weighted':15.2,'index':18.2}]},headers={'access-control-allow-origin':'*'}))
+            page.locator('#perURL').fill(per_url)
+            page.locator('#perSave').click()
+            page.wait_for_function("document.getElementById('perFeedStatus').textContent.startsWith('取得成功')")
+            assert page.evaluate('perRows.length===2 && perRows[1].weighted===15.2')
+            page.evaluate("mode='quote';render()")
+            assert abs(float(page.locator('#perValue').inner_text().split()[0])-15.2*quotes[1]['price']/58500)<.011
+            page.locator('#perIndex').click()
+            assert abs(float(page.locator('#perValue').inner_text().split()[0])-18.2*quotes[1]['price']/58500)<.011
+            page.unroute(per_url)
+            page.route(per_url,lambda r:r.fulfill(status=503,body='unavailable',headers={'access-control-allow-origin':'*'}))
+            page.locator('#perRefresh').click()
+            page.wait_for_function("document.getElementById('perFeedStatus').textContent.startsWith('取得失敗')")
+            assert page.evaluate('perRows.length===2')
+            page.locator('#perAuto').check()
+            assert page.evaluate('perTimer!==null')
+            page.locator('#perAuto').uncheck()
+            page.locator('#perAuthorized').uncheck()
+            assert page.evaluate("perRows.length===0 && !localStorage.getItem('mllPERRows')")
+            layout()
+            print('PER permission, no-lookahead, cash-only, update and retention validation passed')
             browser.close()
           PY
       - run: |
