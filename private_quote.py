@@ -96,7 +96,119 @@ class YahooFuturesClient:
             raise ValueError("Unexpected instrument or currency")
         return normalize_futures([(t.to_pydatetime(),v) for t,v in frame["Close"].items()],datetime.now(timezone.utc))
 
-def handler(client, port, futures_client=None):
+
+class PrivatePERClient:
+    """Only an explicitly licensed feed, or a licensed provider's local JSON export.
+    Never scrape public pages or publish data. Keep the archive outside the repository.
+    """
+    def __init__(self, source, cache, token=None):
+        from urllib.parse import urlsplit
+        self.source, self.cache, self.token = source, Path(cache).expanduser().resolve(), token
+        self.lock = threading.Lock()
+        self.at = 0
+        self.last = None
+        if self.cache == ROOT or ROOT in self.cache.parents:
+            raise ValueError("PER cache must be outside the repository")
+        self.remote = source.startswith("https://")
+        if self.remote:
+            u = urlsplit(source)
+            if not u.hostname or u.username or u.password or u.query or u.fragment:
+                raise ValueError("Use HTTPS URL without credentials, query or fragment")
+        elif "://" in source:
+            raise ValueError("Only HTTPS or a local licensed JSON file is supported")
+        else:
+            self.source = Path(source).expanduser().resolve()
+            if self.source == ROOT or ROOT in self.source.parents or self.source == self.cache:
+                raise ValueError("Source must be outside repo and distinct from cache")
+
+    @staticmethod
+    def clean(data):
+        from datetime import date
+        from zoneinfo import ZoneInfo
+        today = datetime.now(ZoneInfo("Asia/Tokyo")).date()
+        rows = data.get("rows") if isinstance(data, dict) else None
+        if not isinstance(rows, list) or not 0 < len(rows) <= 20000:
+            raise ValueError("Invalid PER rows")
+        out = {}
+        for row in rows:
+            d = str(row["date"]).replace("-", "").replace("/", "")
+            if not re.fullmatch(r"[0-9]{8}", d) or date(int(d[:4]), int(d[4:6]), int(d[6:])) > today:
+                raise ValueError("Invalid PER date")
+            vals = [row[k] for k in ("close", "weighted", "index")]
+            if not all(type(v) in (int,float) and math.isfinite(v) and 0 < v <= lim for v,lim in zip(vals,(1000000,1000,1000))):
+                raise ValueError("Invalid PER numeric value")
+            out[d] = dict(date=d, close=vals[0], weighted=vals[1], index=vals[2])
+        return out
+
+    def fetch(self):
+        import tempfile
+        with self.lock:
+            if self.last is not None and time.monotonic()-self.at < 900:
+                return self.last
+            if self.remote:
+                headers = {"Accept":"application/json"}
+                if self.token: headers["Authorization"] = "Bearer " + self.token
+                with OPENER.open(urllib.request.Request(self.source, headers=headers), timeout=15) as response:
+                    raw = response.read(8_000_001)
+            else:
+                with self.source.open("rb") as response:
+                    raw = response.read(8_000_001)
+            if len(raw)>8_000_000: raise ValueError("PER response too large")
+            rows = self.clean(json.loads(raw))
+            if self.cache.exists():
+                with self.cache.open("rb") as f: old=f.read(8_000_001)
+                if len(old)>8_000_000: raise ValueError("PER cache too large")
+                rows = {**self.clean(json.loads(old)), **rows}
+            data = {"rows":[rows[d] for d in sorted(rows)[-20000:]]}
+            self.cache.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=self.cache.parent, prefix=".per-")
+            try:
+                with os.fdopen(fd,"w",encoding="utf-8") as f: json.dump(data,f,allow_nan=False)
+                os.replace(tmp,self.cache)
+            finally:
+                if os.path.exists(tmp): os.unlink(tmp)
+            self.last, self.at = data, time.monotonic()
+            return data
+
+def per_selftest():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        src, cache = Path(d)/"source.json",Path(d)/"archive.json"
+        def row(day, p): return dict(date=day,close=58000,weighted=p,index=18)
+        src.write_text(json.dumps({"rows":[row("2024-01-04",15)]}))
+        c=PrivatePERClient(str(src),cache)
+        assert len(c.fetch()["rows"])==1
+        src.write_text(json.dumps({"rows":[row("2024-01-05",16)]}))
+        c.at=0
+        assert len(c.fetch()["rows"])==2
+        saved=cache.read_bytes()
+        src.write_text(json.dumps({"rows":[row("2024-02-30",16)]}))
+        c.at=0
+        try: c.fetch()
+        except ValueError: pass
+        else: raise AssertionError("invalid date accepted")
+        assert cache.read_bytes()==saved
+        try: PrivatePERClient(str(src), ROOT/"per.json")
+        except ValueError: pass
+        else: raise AssertionError("repo cache accepted")
+        class Fake:
+            def fetch(self): return {"rows":[row("2024-01-04",15)]}
+        with ThreadingHTTPServer(("127.0.0.1",0),BaseHTTPRequestHandler) as server:
+            port=server.server_address[1]
+            server.RequestHandlerClass=handler(None,port,per_client=Fake())
+            threading.Thread(target=server.serve_forever,daemon=True).start()
+            try:
+                url=f"http://127.0.0.1:{port}/per.json"
+                with urllib.request.urlopen(url) as resp:
+                    assert json.load(resp)["rows"][0]["weighted"]==15
+                    assert resp.headers.get("Access-Control-Allow-Origin") is None
+                try: urllib.request.urlopen(urllib.request.Request(url,headers={"Origin":"https://foreign.invalid"}))
+                except urllib.error.HTTPError as e: assert e.code==403
+                else: raise AssertionError("foreign origin accepted")
+            finally: server.shutdown()
+    print("Private PER archive and loopback endpoint tests passed (synthetic data).")
+
+def handler(client, port, futures_client=None, per_client=None):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
             pass
@@ -120,13 +232,13 @@ def handler(client, port, futures_client=None):
                 if path in ("/", "/daily.html"):
                     html = (ROOT / "phase2/daily.html").read_text(encoding="utf-8")
                     html = html.replace('href="index.html"', 'href="https://gohamanojapan-afk.github.io/market-landscape-lab/phase2/"')
-                    html = html.replace('<html lang="ja">', '<html lang="ja" data-private-quote="true">')
+                    html = html.replace('<html lang="ja">', '<html lang="ja" data-private-quote="true"'+(' data-private-per="true"' if per_client else '')+'>')
                     self.send_bytes(200, html.encode(), "text/html; charset=utf-8")
-                elif path in ("/quote.json", "/futures.json"):
+                elif path in ("/quote.json", "/futures.json", "/per.json"):
                     if self.headers.get("Origin") not in (None, f"http://127.0.0.1:{port}", f"http://localhost:{port}"):
                         self.send_bytes(403, b"Forbidden", "text/plain")
                         return
-                    selected = client if path == "/quote.json" else futures_client
+                    selected = client if path == "/quote.json" else per_client if path == "/per.json" else futures_client
                     if selected is None:
                         self.send_bytes(404, b"Provider unavailable", "text/plain")
                         return
@@ -191,10 +303,13 @@ def main():
     p.add_argument("--live-test", action="store_true", help="With provider permission, retrieve both real Yahoo prices once; do not publish")
     p.add_argument("--port", type=int, default=8766)
     p.add_argument("--no-browser", action="store_true")
+    p.add_argument("--per-source", help="Licensed HTTPS JSON endpoint or local licensed JSON export")
+    p.add_argument("--per-cache", default=str(Path.home()/".market-landscape-lab"/"per.json"))
     p.add_argument("--provider", choices=["yahoo", "twelvedata"], default="yahoo")
     args = p.parse_args()
     if args.self_test:
         selftest()
+        per_selftest()
         return
     print("Personal use only. Confirm permission for automated retrieval and local display from your selected provider, including NIY=F futures if using Yahoo. No redistribution.")
     if input("確認済みの場合のみ YES と入力: ").strip() != "YES":
@@ -217,8 +332,14 @@ def main():
         if not key.strip():
             raise SystemExit("API key required")
         client = QuoteClient(key.strip())
-    # Fetch only when the page requests /quote.json; no startup or scheduled retrieval.
-    with ThreadingHTTPServer(("127.0.0.1", args.port), handler(client, args.port, YahooFuturesClient() if args.provider == "yahoo" else None)) as server:
+    per_client = None
+    if args.per_source:
+        print("PER: confirm written permission for acquisition, automated processing, storage and display; do not use unlicensed public-site data.")
+        if input("PER利用許諾確認済みの場合のみ YES: ").strip() != "YES":
+            raise SystemExit("PER authorization required")
+        per_client = PrivatePERClient(args.per_source, args.per_cache, os.environ.get("MLL_PER_BEARER_TOKEN"))
+    # Fetch only in response to private browser requests.
+    with ThreadingHTTPServer(("127.0.0.1", args.port), handler(client, args.port, YahooFuturesClient() if args.provider == "yahoo" else None, per_client)) as server:
         url = f"http://127.0.0.1:{args.port}/daily.html"
         print("Private dashboard:", url)
         if not args.no_browser: webbrowser.open(url)
