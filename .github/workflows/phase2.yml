@@ -31,7 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils
-      - run: pip install playwright numpy yfinance scipy
+      - run: pip install playwright numpy yfinance scipy exchange_calendars pandas
       - run: python -m playwright install --with-deps chromium
       - run: python audit_archive.py
       - run: |
@@ -40,11 +40,6 @@ jobs:
             git archive origin/terrain-archive phase2 | tar -x
             git checkout HEAD -- phase2/index.html phase2/daily.html
           fi
-      - uses: actions/cache@v4
-        with:
-          path: phase2
-          key: terrain-v1-${{ github.run_id }}
-          restore-keys: terrain-v1-
       - run: |
           git checkout HEAD -- phase2/index.html phase2/daily.html
           if git cat-file -e origin/terrain-archive:phase2/live-forecast.json 2>/dev/null; then
@@ -52,6 +47,7 @@ jobs:
           else
             rm -f phase2/live-forecast.json
           fi
+      - run: python phase2_build.py --self-test
       - run: python phase2_build.py
       - run: python density_research.py
       - run: python conditional_research.py

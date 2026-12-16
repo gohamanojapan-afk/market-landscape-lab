@@ -22,14 +22,20 @@ def main():
  assert meta['date']==prev and manifest['completed_through']>=prev
  close=meta['prices'][3]
  assert 20000<=close<=100000
- links=Links();links.feed(fetch(INDEX).decode(errors='replace'))
- url=next((urljoin(INDEX,h) for h in links.links if h.endswith('Daily_Report_OSE_'+prev+'.zip')),None)
+ url=None
  weights=None
  try:
-  if not url:raise ValueError('previous JPX daily report not listed: '+prev)
-  with tempfile.TemporaryDirectory() as tmp:
-   z=Path(tmp)/('Daily_Report_OSE_'+prev+'.zip')
-   z.write_bytes(fetch(url));rows=parse(z)
+  archive=Path('archive')/(prev[:6]+'.json')
+  rows=json.loads(archive.read_text()).get(prev) if archive.exists() else None
+  if rows:
+   url='JPX daily report archive '+prev
+  else:
+   links=Links();links.feed(fetch(INDEX).decode(errors='replace'))
+   url=next((urljoin(INDEX,h) for h in links.links if h.endswith('Daily_Report_OSE_'+prev+'.zip')),None)
+   if not url:raise ValueError('previous JPX daily report not listed: '+prev)
+   with tempfile.TemporaryDirectory() as tmp:
+    z=Path(tmp)/('Daily_Report_OSE_'+prev+'.zip')
+    z.write_bytes(fetch(url));rows=parse(z)
   x,u=terrain(rows,day);weights=terrain_weights(rows,day);oi_date=prev;status='fresh'
  except Exception as e:
   # Explicit provisional view, never claim old OI is current.
